@@ -1,15 +1,23 @@
 import { useMemo, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
-import { Badge, Banner, Button, Table, Text } from "@cloudflare/kumo";
+import { Badge, Banner, Button, Select, Table, Text } from "@cloudflare/kumo";
 import {
   ArrowLeftIcon,
   FileIcon,
   FolderIcon,
+  GitBranchIcon,
   GitCommitIcon,
   MagnifyingGlassIcon,
 } from "@phosphor-icons/react";
 import { routes } from "../../components/layout/nav";
-import { useRepo, useRepoBlob, useRepoEntries, useRepoLog, useRepoTree } from "../../lib/api/queries";
+import {
+  useRepo,
+  useRepoBlob,
+  useRepoBranches,
+  useRepoEntries,
+  useRepoLog,
+  useRepoTree,
+} from "../../lib/api/queries";
 import { relativeTime, shortId } from "../../lib/format";
 import type { RepoBlob, RepoEntry, TreeEntry } from "../../lib/api/types";
 import { PageHeader } from "../../components/ui/PageHeader";
@@ -48,6 +56,19 @@ export function RepoDetailPage() {
   const tree = useRepoTree(name, path, ref);
   const blob = useRepoBlob(name, file, ref);
   const log = useRepoLog(name);
+  const branches = useRepoBranches(name);
+
+  // Branch view state. `ref` is either a branch name or a pinned commit; when
+  // it is a commit not reachable as a branch, the picker shows it as a
+  // detached "commit" entry, the way `git` reports a detached HEAD.
+  const defaultBranch = branches.data?.defaultBranch ?? repo.data?.defaultBranch ?? "main";
+  const branchNames = branches.data?.branches.map((b) => b.name) ?? [];
+  const pinnedCommit = Boolean(ref && ref !== defaultBranch && !branchNames.includes(ref));
+  const currentRef = ref ?? defaultBranch;
+  const branchItems = [
+    ...(pinnedCommit && ref ? [{ label: `${shortId(ref)} (commit)`, value: ref }] : []),
+    ...(branchNames.length ? branchNames : [defaultBranch]).map((b) => ({ label: b, value: b })),
+  ];
 
   // Which commit's diff dialog is open (null = closed).
   const [commitHash, setCommitHash] = useState<string | null>(null);
@@ -105,6 +126,14 @@ export function RepoDetailPage() {
     setSearch(next);
   };
 
+  // Switch branches from the root of the new branch (path/file may not exist
+  // there). The default branch is the unpinned state, so its ref is dropped.
+  const selectBranch = (next: string) => {
+    const params = new URLSearchParams();
+    if (next !== defaultBranch) params.set("ref", next);
+    setSearch(params);
+  };
+
   // Jump to a finder result: directories navigate there, files open with the
   // surrounding directory selected so the breadcrumb stays truthful.
   const openResult = (entry: RepoEntry) => {
@@ -158,16 +187,23 @@ export function RepoDetailPage() {
         }
         actions={
           repo.data ? (
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <Select
+                aria-label="Branch"
+                className="w-44 min-w-0"
+                items={branchItems}
+                value={currentRef}
+                onValueChange={(v) => v && selectBranch(String(v))}
+                placeholder="Select a branch"
+              />
               {ref ? (
                 <>
-                  <Badge variant="warning">at {shortId(ref)}</Badge>
+                  {pinnedCommit ? <Badge variant="warning">at {shortId(ref)}</Badge> : null}
                   <Button variant="secondary" onClick={clearRef}>
-                    Back to {repo.data.defaultBranch}
+                    Back to {defaultBranch}
                   </Button>
                 </>
               ) : null}
-              <Badge variant="secondary">{repo.data.defaultBranch}</Badge>
               <Badge variant={repo.data.readOnly ? "secondary" : "success"}>
                 {repo.data.readOnly ? "read-only" : "writable"}
               </Badge>
@@ -177,7 +213,7 @@ export function RepoDetailPage() {
       />
 
       <div className="grid gap-6 lg:grid-cols-5">
-        <div className="lg:col-span-2">
+        <div className="space-y-6 lg:col-span-2">
           <SectionCard
             title="Files"
             description={tree.data ? `at ${tree.data.ref}` : undefined}
@@ -316,6 +352,58 @@ export function RepoDetailPage() {
                 </AsyncBoundary>
               </>
             )}
+          </SectionCard>
+
+          <SectionCard
+            title="Branches"
+            description={
+              branches.data
+                ? `${branches.data.branches.length} branch(es) — from the git ref advertisement`
+                : undefined
+            }
+            contentClassName="p-0"
+          >
+            <AsyncBoundary
+              isLoading={branches.isLoading}
+              isError={branches.isError}
+              error={branches.error}
+              isEmpty={(branches.data?.branches.length ?? 0) === 0}
+              emptyTitle="No branches"
+              emptyDescription="This repository has no branches yet."
+              onRetry={() => branches.refetch()}
+              skeleton={<SkeletonTable rows={3} cols={2} />}
+            >
+              <ul className="py-1">
+                {branches.data?.branches.map((b) => {
+                  const active = b.name === currentRef;
+                  return (
+                    <li key={b.name}>
+                      <button
+                        type="button"
+                        onClick={() => selectBranch(b.name)}
+                        title={`Switch to ${b.name}`}
+                        className={`flex w-full min-w-0 items-center gap-2 px-4 py-1.5 text-left hover:bg-kumo-tint ${
+                          active ? "bg-kumo-tint" : ""
+                        }`}
+                      >
+                        <GitBranchIcon
+                          size={15}
+                          className="shrink-0 text-kumo-subtle"
+                          aria-hidden
+                        />
+                        <span className="truncate font-mono text-xs">{b.name}</span>
+                        {b.name === defaultBranch ? (
+                          <Badge variant="secondary">default</Badge>
+                        ) : null}
+                        <span className="ml-auto shrink-0 font-mono text-xs text-kumo-subtle">
+                          {shortId(b.hash)}
+                        </span>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            </AsyncBoundary>
           </SectionCard>
         </div>
 

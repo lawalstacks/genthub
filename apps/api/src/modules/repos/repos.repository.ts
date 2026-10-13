@@ -4,6 +4,64 @@ import { repositories } from "../../db/schema";
 import type { RepoAccess } from "@genthub/contracts";
 import type { MintedRepo, MintedToken } from "./repos.types";
 
+/** A ref line from a Git ref advertisement. */
+export interface GitRef {
+  name: string;
+  hash: string;
+}
+
+export interface RefAdvertisement {
+  /** Commit id HEAD resolves to, if advertised. */
+  head: string | null;
+  /** Branch HEAD points at, read from the `symref=HEAD:refs/heads/…` capability. */
+  defaultBranch: string | null;
+  refs: GitRef[];
+}
+
+/**
+ * Parse a v0/v1 Git `info/refs?service=git-upload-pack` advertisement.
+ *
+ * Refs live in the Git protocol's *data plane*, which the Artifacts binding
+ * cannot reach — so branches are enumerated here, from the same pkt-line
+ * stream `git ls-remote` consumes. Smart HTTP prefixes a `# service=…` banner
+ * pkt; each ref pkt is `<sha> <refname>`, and the first also carries
+ * NUL-separated capabilities (including `symref=HEAD:refs/heads/<default>`).
+ */
+export function parseRefAdvertisement(body: string): RefAdvertisement {
+  const refs: GitRef[] = [];
+  let head: string | null = null;
+  let defaultBranch: string | null = null;
+
+  let i = 0;
+  while (i + 4 <= body.length) {
+    const len = Number.parseInt(body.slice(i, i + 4), 16);
+    if (!Number.isFinite(len)) break; // not a pkt-line
+    if (len === 0) {
+      i += 4; // flush-pkt: separates the banner from the refs, and ends the stream
+      continue;
+    }
+    if (len < 4) break; // malformed length
+    const payload = body.slice(i + 4, i + len);
+    i += len;
+
+    if (payload.startsWith("#")) continue; // "# service=git-upload-pack\n"
+
+    const [refPart, caps = ""] = payload.split("\0");
+    const symref = /\bsymref=HEAD:refs\/heads\/([^\s]+)/.exec(caps);
+    if (symref) defaultBranch = symref[1];
+
+    const text = refPart.trim();
+    const space = text.indexOf(" ");
+    if (space < 0) continue;
+    const hash = text.slice(0, space);
+    const name = text.slice(space + 1);
+    if (name === "HEAD") head = hash;
+    else if (name.startsWith("refs/")) refs.push({ name, hash });
+  }
+
+  return { head, defaultBranch, refs };
+}
+
 /** Just the tree-read capability the diff walker needs. */
 type TreeReader = { readTree(hash: string): Promise<ArtifactsTreeEntry[] | null> };
 
@@ -235,6 +293,51 @@ export function reposRepository(env: Env) {
     async info(repoName: string) {
       const handle = await env.ARTIFACTS.get(repoName);
       return handle.info();
+    },
+
+    /**
+     * Branches of a repo, enumerated from the Git protocol's ref advertisement
+     * (the Artifacts binding can read a ref but neither list nor write them).
+     * A short-lived read token authorizes the `info/refs` request; the default
+     * branch comes from the HEAD symref, falling back to repo metadata.
+     */
+    async listBranches(
+      repoName: string,
+      ttlSeconds = 300,
+    ): Promise<{
+      defaultBranch: string;
+      head: string | null;
+      branches: { name: string; hash: string }[];
+    } | null> {
+      let handle: ArtifactsRepo;
+      let info: ArtifactsRepoInfo;
+      try {
+        handle = await env.ARTIFACTS.get(repoName);
+        info = await handle.info();
+      } catch {
+        return null; // repo lookup is the only "not found" source; treat it as absent
+      }
+
+      const { plaintext } = await handle.createToken("read", ttlSeconds);
+      const res = await fetch(`${info.remote}/info/refs?service=git-upload-pack`, {
+        headers: {
+          Authorization: `Basic ${btoa(`x:${plaintext}`)}`,
+          Accept: "application/x-git-upload-pack-advertisement",
+        },
+      });
+      if (!res.ok) throw new Error(`git advertisement failed (${res.status})`);
+
+      const ad = parseRefAdvertisement(await res.text());
+      const branches = ad.refs
+        .filter((r) => r.name.startsWith("refs/heads/"))
+        .map((r) => ({ name: r.name.slice("refs/heads/".length), hash: r.hash }))
+        .sort((a, b) => a.name.localeCompare(b.name));
+
+      return {
+        defaultBranch: ad.defaultBranch ?? info.defaultBranch,
+        head: ad.head,
+        branches,
+      };
     },
 
     /**

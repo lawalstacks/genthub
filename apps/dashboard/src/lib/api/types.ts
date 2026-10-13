@@ -199,6 +199,20 @@ export interface RepoEntries {
   entries: RepoEntry[];
 }
 
+/** A branch and the commit it currently points at. */
+export interface RepoBranch {
+  name: string;
+  hash: string;
+}
+
+/** Branches of a repo, from the Git ref advertisement (`git ls-remote`). */
+export interface RepoBranches {
+  repo: string;
+  defaultBranch: string;
+  head: string | null;
+  branches: RepoBranch[];
+}
+
 /** ── Write surface (mutations) ──────────────────────────────────────────── */
 
 export interface MintedRepo {

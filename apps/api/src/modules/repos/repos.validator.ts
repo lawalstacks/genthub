@@ -233,3 +233,21 @@ export const RepoEntriesSchema = z
 export const EntriesQuery = z.object({
   ref: z.string().optional().openapi({ param: { name: "ref", in: "query" }, example: "main" }),
 });
+
+// ── Branches (Git ref advertisement) ───────────────────────────────────────
+
+export const RepoBranchSchema = z
+  .object({
+    name: z.string().openapi({ example: "main" }),
+    hash: z.string().describe("Commit the branch currently points at"),
+  })
+  .openapi("RepoBranch");
+
+export const RepoBranchesSchema = z
+  .object({
+    repo: z.string(),
+    defaultBranch: z.string(),
+    head: z.string().nullable().describe("Commit HEAD resolves to"),
+    branches: z.array(RepoBranchSchema),
+  })
+  .openapi("RepoBranches");

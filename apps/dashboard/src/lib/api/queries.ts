@@ -8,6 +8,7 @@ import type {
   LeaseEvents,
   LeaseList,
   RepoBlob,
+  RepoBranches,
   RepoCommitDetail,
   RepoEntries,
   RepoHistory,
@@ -36,6 +37,7 @@ export const queryKeys = {
     ["repo", name, "blob", ref ?? "", path] as const,
   repoLog: (name: string, limit: number) => ["repo", name, "log", limit] as const,
   repoEntries: (name: string) => ["repo", name, "entries"] as const,
+  repoBranches: (name: string) => ["repo", name, "branches"] as const,
   repoCommit: (name: string, hash: string) => ["repo", name, "commit", hash] as const,
 };
 
@@ -147,6 +149,16 @@ export function useRepoEntries(name: string, enabled: boolean) {
     queryKey: queryKeys.repoEntries(name),
     queryFn: () => apiFetch<RepoEntries>(`/repos/${name}/entries`),
     enabled: Boolean(name) && enabled,
+    staleTime: CONTENT_STALE_MS,
+  });
+}
+
+/** Branches — enumerated from the git ref advertisement. */
+export function useRepoBranches(name: string) {
+  return useQuery({
+    queryKey: queryKeys.repoBranches(name),
+    queryFn: () => apiFetch<RepoBranches>(`/repos/${name}/branches`),
+    enabled: Boolean(name),
     staleTime: CONTENT_STALE_MS,
   });
 }

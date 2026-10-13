@@ -129,6 +129,26 @@ export function reposService(env: Env) {
       }
     },
 
+    /**
+     * Branches of a repo (public read). Enumerated over the Git protocol, so a
+     * transport failure is a 502 (not a misleading "repo not found").
+     */
+    async branches(repoName: string) {
+      let result: Awaited<ReturnType<typeof repo.listBranches>>;
+      try {
+        result = await repo.listBranches(repoName);
+      } catch (e) {
+        throw new AppError(502, `could not read branches: ${(e as Error).message}`, "git_error");
+      }
+      if (!result) throw AppError.notFound("repo not found");
+      return {
+        repo: repoName,
+        defaultBranch: result.defaultBranch,
+        head: result.head,
+        branches: result.branches,
+      };
+    },
+
     /** Directory listing at a ref (contents-style). */
     async tree(repoName: string, input: { ref?: string; path?: string }) {
       const path = (input.path ?? "").replace(/^\/+|\/+$/g, "");

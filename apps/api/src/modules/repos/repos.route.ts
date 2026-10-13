@@ -14,6 +14,7 @@ import {
   MintedRepoSchema,
   MintedTokenSchema,
   RepoBlobSchema,
+  RepoBranchesSchema,
   RepoCommitDetailSchema,
   RepoDeletedSchema,
   RepoEntriesSchema,
@@ -205,6 +206,33 @@ const treeRoute = createRoute({
 reposRouter.openapi(treeRoute, async (c) => {
   const { name } = c.req.valid("param");
   return c.json(await reposService(c.env).tree(name, c.req.valid("query")), 200);
+});
+
+// GET /v1/repos/{name}/branches — branches from the git ref advertisement (public)
+const branchesRoute = createRoute({
+  method: "get",
+  path: "/{name}/branches",
+  tags: ["repos"],
+  summary: "List repository branches (public)",
+  description:
+    "Enumerates branches from the Git protocol ref advertisement (what `git ls-remote` reads) — the Artifacts binding cannot list refs. The default branch is resolved from the HEAD symref.",
+  request: { params: RepoNameParam },
+  responses: {
+    200: {
+      description: "Branches",
+      content: { "application/json": { schema: RepoBranchesSchema } },
+    },
+    404: { description: "Repo not found", content: { "application/json": { schema: ErrorSchema } } },
+    502: {
+      description: "Could not read the ref advertisement",
+      content: { "application/json": { schema: ErrorSchema } },
+    },
+  },
+});
+
+reposRouter.openapi(branchesRoute, async (c) => {
+  const { name } = c.req.valid("param");
+  return c.json(await reposService(c.env).branches(name), 200);
 });
 
 // GET /v1/repos/{name}/entries — flat recursive paths at a ref (public)
