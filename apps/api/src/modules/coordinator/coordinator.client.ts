@@ -21,6 +21,14 @@ export interface CoordinatorClient {
   leaseFor(changeId: string): Promise<Lease | null>;
   stats(): Promise<CoordinatorStats>;
   recentEvents(limit?: number): Promise<CoordinatorEvent[]>;
+  /** Record a coarse milestone activity ping on the repo's live bus. */
+  recordActivity(input: {
+    changeId?: string;
+    agentId?: string;
+    repoName: string;
+    type: string;
+    message?: string;
+  }): Promise<void>;
   /** Open the repo's live event feed (WebSocket upgrade or SSE fallback). */
   fetch(request: Request): Promise<Response>;
 }

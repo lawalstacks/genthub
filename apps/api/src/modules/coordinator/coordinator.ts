@@ -293,6 +293,32 @@ export class RepoCoordinator extends DurableObject<Env> {
     }));
   }
 
+  /**
+   * Record a *milestone* activity ping on the repo's live bus. Detailed,
+   * high-frequency work steps live in D1 (the `activity` table); this is only
+   * for the coarse "something happened" events the dashboard streams, so one
+   * activity POST costs a single DO transaction rather than pinning the object.
+   */
+  async recordActivity(input: {
+    changeId?: string;
+    agentId?: string;
+    repoName: string;
+    type: string;
+    message?: string;
+  }): Promise<void> {
+    const now = Date.now();
+    this.ctx.storage.transactionSync(() => {
+      this.record("change.activity", {
+        changeId: input.changeId,
+        agentId: input.agentId,
+        repoName: input.repoName,
+        detail: { type: input.type, message: input.message ?? null },
+        now,
+      });
+    });
+    this.flush();
+  }
+
   // -------------------------------------------------------------------------
   // Live stream — Server-Sent Events.
   // -------------------------------------------------------------------------

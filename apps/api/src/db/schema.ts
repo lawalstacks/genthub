@@ -15,9 +15,20 @@ export const agents = sqliteTable(
     trustTier: integer("trust_tier").notNull().default(0),
     createdBy: text("created_by"),
     visibility: text("visibility").notNull().default("public"),
+    // Agent credential: the raw token is shown once at mint time; we persist
+    // only its SHA-256 hash. `tokenPrefix` is a short non-secret label for the
+    // dashboard ("agt_ab12…"). Rotating replaces both.
+    tokenHash: text("token_hash"),
+    tokenPrefix: text("token_prefix"),
+    tokenCreatedAt: integer("token_created_at"),
     createdAt: integer("created_at").notNull(),
   },
-  (t) => [index("idx_agents_trust").on(t.trustTier)],
+  (t) => [
+    index("idx_agents_trust").on(t.trustTier),
+    // Agent tokens are looked up by their non-secret prefix (SQLite allows many
+    // NULLs in a UNIQUE index, so token-less agents are unaffected).
+    uniqueIndex("agents_token_prefix_unique").on(t.tokenPrefix),
+  ],
 );
 
 /** A unit of work an agent (or agent team) is dispatched to do. */
@@ -29,6 +40,8 @@ export const tasks = sqliteTable(
     baselineRepo: text("baseline_repo"),
     baselineCommit: text("baseline_commit"),
     status: text("status").notNull().default("pending"),
+    // The agent (or team) currently dispatched to this task. Null = unassigned.
+    assigneeAgentId: text("assignee_agent_id"),
     createdBy: text("created_by"),
     createdAt: integer("created_at").notNull(),
   },
@@ -115,4 +128,36 @@ export const reviews = sqliteTable(
     createdAt: integer("created_at").notNull(),
   },
   (t) => [index("idx_reviews_change").on(t.changeId)],
+);
+
+/**
+ * Agent work activity — the high-frequency layer under coordination.
+ *
+ * Coordination events (leases, change lifecycle) are coarse milestones that
+ * ride the hibernatable WebSocket bus. Everything an agent *does* in between
+ * ("cloned", "editing auth/session.ts", "tests: 12 passed") is appended here in
+ * D1, so detail is durable + queryable without waking a Durable Object per step.
+ * `repoName`/`changeId` are nullable so repo-scoped activity (an agent thinking
+ * about which task to pick up) can be recorded before a change exists.
+ */
+export const activity = sqliteTable(
+  "activity",
+  {
+    id: text("id").primaryKey(),
+    repoName: text("repo_name"),
+    changeId: text("change_id"),
+    agentId: text("agent_id"),
+    /** Broad category: "change" | "task" | "agent". */
+    kind: text("kind").notNull().default("change"),
+    /** Machine-readable step, e.g. "cloned" | "editing" | "tests" | "pushed". */
+    type: text("type").notNull(),
+    message: text("message"),
+    /** Optional JSON blob of structured detail. */
+    detail: text("detail"),
+    createdAt: integer("created_at").notNull(),
+  },
+  (t) => [
+    index("idx_activity_change").on(t.changeId, t.createdAt),
+    index("idx_activity_repo").on(t.repoName, t.createdAt),
+  ],
 );

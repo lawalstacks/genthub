@@ -2,6 +2,7 @@ import { createRoute } from "@hono/zod-openapi";
 import { requireActor, createdByOf } from "../../lib/actor";
 import { ErrorSchema, createRouter } from "../../lib/openapi";
 import { changesService } from "./changes.service";
+import { RecordActivityBody, RecordedActivitySchema } from "../activity/activity.validator";
 import {
   ChangeDetailSchema,
   ChangeIdParam,
@@ -251,4 +252,36 @@ const detailRoute = createRoute({
 changesRouter.openapi(detailRoute, async (c) => {
   const { id } = c.req.valid("param");
   return c.json(await changesService(c.env).detail(id), 200);
+});
+
+// POST /v1/changes/{id}/activity — record a work-activity step for a change
+const activityRoute = createRoute({
+  method: "post",
+  path: "/{id}/activity",
+  tags: ["changes"],
+  summary: "Record a work-activity step for a change",
+  description:
+    "Appends a step to the change's work-activity log in D1. Coarse milestones also ping the repo's live WebSocket bus so the dashboard updates instantly. Only the change's owner (or an admin) may record activity.",
+  middleware: [requireActor],
+  request: {
+    params: ChangeIdParam,
+    body: { content: { "application/json": { schema: RecordActivityBody } } },
+  },
+  responses: {
+    201: {
+      description: "Recorded",
+      content: { "application/json": { schema: RecordedActivitySchema } },
+    },
+    400: { description: "Bad request", content: { "application/json": { schema: ErrorSchema } } },
+    403: { description: "Forbidden — not the owner", content: { "application/json": { schema: ErrorSchema } } },
+    404: { description: "Not found", content: { "application/json": { schema: ErrorSchema } } },
+    ...authResponses,
+  },
+});
+
+changesRouter.openapi(activityRoute, async (c) => {
+  const { id } = c.req.valid("param");
+  const body = c.req.valid("json");
+  const activity = await changesService(c.env).recordActivity(id, body, c.get("actor"));
+  return c.json({ activity }, 201);
 });

@@ -3,11 +3,14 @@ import { requireActor, createdByOf } from "../../lib/actor";
 import { ErrorSchema, createRouter } from "../../lib/openapi";
 import { tasksService } from "./tasks.service";
 import {
+  AssignTaskBody,
   CreateTaskBody,
   CreatedTaskSchema,
   TaskDetailSchema,
   TaskIdParam,
   TaskListSchema,
+  TaskMutationSchema,
+  TaskStatusBody,
 } from "./tasks.validator";
 
 /** Task registry over D1. */
@@ -70,4 +73,65 @@ tasksRouter.openapi(detailRoute, async (c) => {
   const { id } = c.req.valid("param");
   const detail = await tasksService(c.env).detail(id);
   return c.json(detail, 200);
+});
+
+// POST /v1/tasks/{id}/assign — dispatch a task to an agent
+const assignRoute = createRoute({
+  method: "post",
+  path: "/{id}/assign",
+  tags: ["tasks"],
+  summary: "Assign a task to an agent",
+  description:
+    "Dispatches a task to a registered agent. Only the task's creator (or an admin) may assign it.",
+  middleware: [requireActor],
+  request: {
+    params: TaskIdParam,
+    body: { content: { "application/json": { schema: AssignTaskBody } } },
+  },
+  responses: {
+    200: { description: "Assigned", content: { "application/json": { schema: TaskMutationSchema } } },
+    400: { description: "Bad request", content: { "application/json": { schema: ErrorSchema } } },
+    401: { description: "Unauthorized", content: { "application/json": { schema: ErrorSchema } } },
+    403: { description: "Forbidden — not the owner", content: { "application/json": { schema: ErrorSchema } } },
+    404: { description: "Task or agent not found", content: { "application/json": { schema: ErrorSchema } } },
+  },
+});
+
+tasksRouter.openapi(assignRoute, async (c) => {
+  const { id } = c.req.valid("param");
+  const { agentId } = c.req.valid("json");
+  const actor = c.get("actor");
+  const task = await tasksService(c.env).assign(id, agentId, actor);
+  return c.json({ task }, 200);
+});
+
+// POST /v1/tasks/{id}/status — advance a task through its lifecycle
+const statusRoute = createRoute({
+  method: "post",
+  path: "/{id}/status",
+  tags: ["tasks"],
+  summary: "Update a task's status",
+  description:
+    "Moves a task through its lifecycle (pending → in_progress → done/blocked/failed/cancelled). Illegal transitions return 409. Only the task's creator (or an admin) may update it.",
+  middleware: [requireActor],
+  request: {
+    params: TaskIdParam,
+    body: { content: { "application/json": { schema: TaskStatusBody } } },
+  },
+  responses: {
+    200: { description: "Updated", content: { "application/json": { schema: TaskMutationSchema } } },
+    400: { description: "Bad request", content: { "application/json": { schema: ErrorSchema } } },
+    401: { description: "Unauthorized", content: { "application/json": { schema: ErrorSchema } } },
+    403: { description: "Forbidden — not the owner", content: { "application/json": { schema: ErrorSchema } } },
+    404: { description: "Not found", content: { "application/json": { schema: ErrorSchema } } },
+    409: { description: "Invalid transition", content: { "application/json": { schema: ErrorSchema } } },
+  },
+});
+
+tasksRouter.openapi(statusRoute, async (c) => {
+  const { id } = c.req.valid("param");
+  const { status } = c.req.valid("json");
+  const actor = c.get("actor");
+  const task = await tasksService(c.env).setStatus(id, status, actor);
+  return c.json({ task }, 200);
 });

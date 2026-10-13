@@ -11,6 +11,10 @@ export function agentsRepository(env: Env) {
 
     findById: (id: string) => db.select().from(agents).where(eq(agents.id, id)).limit(1),
 
+    /** Resolve an agent from the non-secret prefix embedded in its bearer token. */
+    findByTokenPrefix: (prefix: string) =>
+      db.select().from(agents).where(eq(agents.tokenPrefix, prefix)).limit(1),
+
     /** Idempotent registration: upsert by id so re-registering refreshes the profile. */
     register: (row: {
       id: string;
@@ -26,6 +30,18 @@ export function agentsRepository(env: Env) {
           target: agents.id,
           set: { name: row.name, trustTier: row.trustTier },
         })
+        .returning(),
+
+    /** Store (or rotate) an agent's credential hash + display prefix. */
+    setToken: (id: string, token: { hash: string; prefix: string; createdAt: number }) =>
+      db
+        .update(agents)
+        .set({
+          tokenHash: token.hash,
+          tokenPrefix: token.prefix,
+          tokenCreatedAt: token.createdAt,
+        })
+        .where(eq(agents.id, id))
         .returning(),
   };
 }

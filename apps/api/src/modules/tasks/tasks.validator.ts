@@ -1,5 +1,14 @@
 import { z } from "@hono/zod-openapi";
 
+export const TASK_STATUS_VALUES = [
+  "pending",
+  "in_progress",
+  "blocked",
+  "done",
+  "failed",
+  "cancelled",
+] as const;
+
 export const TaskSchema = z
   .object({
     id: z.string(),
@@ -7,6 +16,7 @@ export const TaskSchema = z
     baselineRepo: z.string().nullable(),
     baselineCommit: z.string().nullable(),
     status: z.string(),
+    assigneeAgentId: z.string().nullable(),
     createdAt: z.number(),
   })
   .openapi("Task");
@@ -42,3 +52,17 @@ export const TaskDetailSchema = z
     changes: z.array(z.any()),
   })
   .openapi("TaskDetail");
+
+export const AssignTaskBody = z
+  .object({
+    agentId: z.string().min(1).openapi({ example: "demo-runner" }),
+  })
+  .openapi("AssignTaskInput");
+
+export const TaskStatusBody = z
+  .object({
+    status: z.enum(TASK_STATUS_VALUES).openapi({ example: "in_progress" }),
+  })
+  .openapi("TaskStatusInput");
+
+export const TaskMutationSchema = z.object({ task: TaskSchema }).openapi("TaskMutation");

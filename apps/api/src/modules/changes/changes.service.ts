@@ -2,6 +2,7 @@ import type { Intent, Scope } from "@genthub/contracts";
 import { canonicalScope, partitionPathsByScope, scopesOverlap } from "@genthub/core";
 import { AppError } from "../../lib/errors";
 import { coordinatorFor } from "../coordinator/coordinator.client";
+import { activityService } from "../activity/activity.service";
 import { reposRepository } from "../repos/repos.repository";
 import type { DeclareChangeInput } from "./changes.types";
 import { changesRepository } from "./changes.repository";
@@ -308,6 +309,40 @@ export function changesService(env: Env) {
       const released = await coordinatorFor(env, change.repoName).release(id);
       if (released) await repo.setStatus(id, "abandoned");
       return { changeId: id, released };
+    },
+
+    /**
+     * Record a work-activity step for a change. The change's owner (the agent
+     * that declared it, or an admin) is the only writer. Coarse milestones also
+     * ping the repo's live bus; fine-grained detail is always stored in D1.
+     */
+    async recordActivity(
+      id: string,
+      input: {
+        type: string;
+        message?: string;
+        kind?: string;
+        detail?: unknown;
+        milestone?: boolean;
+      },
+      actor?: Actor,
+    ) {
+      const [change] = await repo.findById(id);
+      if (!change) throw AppError.notFound("not found");
+      requireOwnership(actor, change.createdBy);
+
+      // Prefer the acting agent's identity; fall back to the change's declared agent.
+      const agentId = actor?.kind === "agent" ? actor.agent.id : change.agentId;
+      return activityService(env).record({
+        repoName: change.repoName,
+        changeId: id,
+        agentId,
+        kind: input.kind ?? "change",
+        type: input.type,
+        message: input.message ?? null,
+        detail: input.detail,
+        milestone: input.milestone,
+      });
     },
 
     checkOverlap(a: Scope, b: Scope): boolean {
