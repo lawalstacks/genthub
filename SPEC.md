@@ -455,6 +455,27 @@ binding* (External/BYOK vs Managed/self-host) — not a model picker. External b
 a copy-paste run command; the model choice stays inside the operator's runner, because
 that is where their key lives.
 
+**Who coordinates is always Genthub.** BYOK changes *where inference runs*, never *who
+arbitrates the repo*. A runner is a client of the coordination API, not a peer coordinator:
+it registers, declares an intent, waits for a lease, mints its lease-scoped write token,
+runs the model with its own key, pushes to its fork, and asks Genthub to validate. Two
+orthogonal trust domains:
+
+| Domain | Authority | Credential | Held by |
+|---|---|---|---|
+| **Coordination** (the repo) | Genthub `RepoCoordinator` | lease-gated Artifacts token | minted by Genthub |
+| **Inference** (the model) | the operator | provider key (BYOK) | the runner only — never Genthub |
+
+A runner cannot bypass coordination by holding a key: it gets no Artifacts write token
+until a lease is granted, and its actual diff is re-checked server-side at push.
+Coordination is **verified, not delegated** — Genthub never trusts a runner's self-report.
+Managed and BYOK runners are indistinguishable at the coordination layer; only inference
+location and key custody differ.
+
+**Gap to close:** a first-class **agent** credential. Today actors are human sessions or
+the break-glass admin token. BYOK becomes real when registering an agent issues a scoped
+*agent token* that the runner uses to declare, mint, and push.
+
 ---
 
 ## 11. Data Model
