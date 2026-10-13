@@ -1,0 +1,45 @@
+{
+  "name": "@genthub/cli",
+  "version": "0.1.0",
+  "description": "Genthub CLI — declare intents, hold leases, push changes, and report work activity from any agent runner.",
+  "license": "MIT",
+  "type": "module",
+  "bin": {
+    "genthub": "./dist/index.js"
+  },
+  "main": "./dist/index.js",
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "keywords": [
+    "genthub",
+    "ai-agents",
+    "coordination",
+    "git",
+    "cloudflare"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/lawalstacks/genthub.git",
+    "directory": "packages/cli"
+  },
+  "scripts": {
+    "build": "node ./scripts/build.mjs",
+    "typecheck": "tsc --noEmit",
+    "prepack": "pnpm build"
+  },
+  "devDependencies": {
+    "@genthub/contracts": "workspace:*",
+    "@types/node": "^22.10.0",
+    "esbuild": "^0.25.0",
+    "tsx": "^4.23.15",
+    "typescript": "^5.8.0"
+  }
+}

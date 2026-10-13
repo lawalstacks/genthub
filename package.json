@@ -15,10 +15,13 @@
     "db:generate": "pnpm --filter @genthub/api db:generate",
     "db:apply:local": "pnpm --filter @genthub/api db:apply:local",
     "db:apply:remote": "pnpm --filter @genthub/api db:apply:remote",
+    "genthub": "tsx packages/cli/src/index.ts",
+    "build:cli": "pnpm --filter @genthub/cli build",
     "check": "pnpm typecheck && pnpm test"
   },
   "devDependencies": {
     "@cloudflare/vitest-plugin": "^1.4.0",
+    "tsx": "^4.23.15",
     "typescript": "^5.8.0",
     "vitest": "^4.1.11"
   }
