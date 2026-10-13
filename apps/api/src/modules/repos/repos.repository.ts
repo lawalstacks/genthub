@@ -43,6 +43,19 @@ async function diffTrees(
 }
 
 /**
+ * Resolve a ref (branch, tag, or commit id) to a commit. `log` resolves any ref
+ * to its first-parent history and defaults to HEAD, so it is the single door to
+ * a commit regardless of what the caller passes.
+ */
+async function resolveHead(
+  handle: ArtifactsRepo,
+  ref?: string,
+): Promise<ArtifactsCommitMetadata | null> {
+  const [head] = await handle.log(ref ? { ref, limit: 1 } : { limit: 1 });
+  return head ?? null;
+}
+
+/**
  * Repos repository — the ONLY place that talks to the Cloudflare Artifacts
  * binding. Everything above it (service/route) is storage-agnostic.
  */
@@ -130,9 +143,58 @@ export function reposRepository(env: Env) {
     },
 
     /** First-parent commit history for a ref (newest first). */
-    async log(repoName: string, opts: { ref?: string; limit?: number } = {}) {
+    async log(repoName: string, opts: { ref?: string; limit?: number; offset?: number } = {}) {
       const handle = await env.ARTIFACTS.get(repoName);
       return handle.log(opts);
+    },
+
+    /** Current repo metadata (Artifacts is the source of truth). */
+    async info(repoName: string) {
+      const handle = await env.ARTIFACTS.get(repoName);
+      return handle.info();
+    },
+
+    /**
+     * List a directory at a ref. Resolves the ref to a commit, walks the path
+     * segments to the target tree, and returns its immediate children. Returns
+     * null when the ref or any path segment cannot be resolved.
+     */
+    async listTree(
+      repoName: string,
+      ref: string | undefined,
+      path: string,
+    ): Promise<{ commit: ArtifactsCommitMetadata; entries: ArtifactsTreeEntry[] } | null> {
+      const handle = await env.ARTIFACTS.get(repoName);
+      const commit = await resolveHead(handle, ref);
+      if (!commit) return null;
+
+      let treeHash = commit.treeHash;
+      for (const segment of path.split("/").filter(Boolean)) {
+        const children = await handle.readTree(treeHash);
+        const child = children?.find((e) => e.name === segment && e.type === "tree");
+        if (!child) return null;
+        treeHash = child.hash;
+      }
+      const entries = await handle.readTree(treeHash);
+      if (!entries) return null;
+      return { commit, entries };
+    },
+
+    /**
+     * Read a file at a ref. Resolves the ref to a commit first, then reads the
+     * blob at that commit (Artifacts' `readFile` accepts a ref, but pinning to
+     * the resolved hash keeps a listing and its file read consistent).
+     */
+    async fileAt(
+      repoName: string,
+      ref: string | undefined,
+      path: string,
+    ): Promise<{ commit: ArtifactsCommitMetadata; blob: Blob } | null> {
+      const handle = await env.ARTIFACTS.get(repoName);
+      const commit = await resolveHead(handle, ref);
+      if (!commit) return null;
+      const blob = await handle.readFile({ ref: commit.hash, path });
+      return blob ? { commit, blob } : null;
     },
 
     /**

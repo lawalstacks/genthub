@@ -38,6 +38,21 @@ export const RepoSummarySchema = z
 
 export const RepoListSchema = z.object({ repos: z.array(RepoSummarySchema) }).openapi("RepoList");
 
+export const RepoInfoSchema = z
+  .object({
+    id: z.string(),
+    name: z.string(),
+    description: z.string().nullable(),
+    defaultBranch: z.string(),
+    createdAt: z.string(),
+    updatedAt: z.string(),
+    lastPushAt: z.string().nullable(),
+    source: z.string().nullable(),
+    readOnly: z.boolean(),
+    remote: z.string(),
+  })
+  .openapi("RepoInfo");
+
 export const RepoNameParam = z.object({
   name: RepoName.openapi({ param: { name: "name", in: "path" } }),
 });
@@ -78,3 +93,82 @@ export const MintedTokenSchema = z
     expiresAt: z.string(),
   })
   .openapi("MintedToken");
+
+// ── Content read surface (tree / blob / history) ──────────────────────────
+
+export const TreeEntrySchema = z
+  .object({
+    name: z.string(),
+    path: z.string().describe("Repo-relative path, for direct navigation"),
+    type: z.enum(["tree", "blob", "symlink", "gitlink", "exec"]),
+    mode: z.string(),
+    hash: z.string(),
+  })
+  .openapi("TreeEntry");
+
+export const RepoCommitRefSchema = z
+  .object({
+    hash: z.string(),
+    message: z.string(),
+    committedAt: z.number(),
+  })
+  .openapi("RepoCommitRef");
+
+export const RepoTreeSchema = z
+  .object({
+    repo: z.string(),
+    ref: z.string(),
+    resolvedCommit: z.string(),
+    path: z.string(),
+    commit: RepoCommitRefSchema,
+    entries: z.array(TreeEntrySchema),
+  })
+  .openapi("RepoTree");
+
+export const RepoBlobSchema = z
+  .object({
+    repo: z.string(),
+    ref: z.string(),
+    path: z.string(),
+    size: z.number(),
+    mime: z.string(),
+    binary: z.boolean(),
+    truncated: z.boolean(),
+    content: z.string().nullable(),
+  })
+  .openapi("RepoBlob");
+
+export const RepoCommitSchema = z
+  .object({
+    hash: z.string(),
+    treeHash: z.string(),
+    message: z.string(),
+    author: z.object({ name: z.string(), email: z.string() }),
+    committedAt: z.number(),
+    parents: z.array(z.string()),
+  })
+  .openapi("RepoCommit");
+
+export const RepoHistorySchema = z
+  .object({
+    repo: z.string(),
+    ref: z.string(),
+    commits: z.array(RepoCommitSchema),
+  })
+  .openapi("RepoHistory");
+
+export const TreeQuery = z.object({
+  ref: z.string().optional().openapi({ param: { name: "ref", in: "query" }, example: "main" }),
+  path: z.string().optional().openapi({ param: { name: "path", in: "query" } }),
+});
+
+export const BlobQuery = z.object({
+  ref: z.string().optional().openapi({ param: { name: "ref", in: "query" }, example: "main" }),
+  path: z.string().min(1).openapi({ param: { name: "path", in: "query" }, example: "README.md" }),
+});
+
+export const HistoryQuery = z.object({
+  ref: z.string().optional().openapi({ param: { name: "ref", in: "query" }, example: "main" }),
+  limit: z.coerce.number().int().min(1).max(100).optional().openapi({ example: 50 }),
+  offset: z.coerce.number().int().min(0).optional().openapi({ example: 0 }),
+});

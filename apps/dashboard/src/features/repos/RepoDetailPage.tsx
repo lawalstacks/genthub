@@ -1,0 +1,317 @@
+import { Link, useParams, useSearchParams } from "react-router-dom";
+import { Badge, Banner, Table, Text } from "@cloudflare/kumo";
+import { ArrowLeftIcon, FileIcon, FolderIcon, GitCommitIcon } from "@phosphor-icons/react";
+import { routes } from "../../components/layout/nav";
+import { useRepo, useRepoBlob, useRepoLog, useRepoTree } from "../../lib/api/queries";
+import { relativeTime } from "../../lib/format";
+import type { RepoBlob, TreeEntry } from "../../lib/api/types";
+import { PageHeader } from "../../components/ui/PageHeader";
+import { SectionCard } from "../../components/ui/SectionCard";
+import { AsyncBoundary } from "../../components/ui/AsyncBoundary";
+import { SkeletonLine, SkeletonTable } from "../../components/ui/Skeleton";
+
+/** Human-readable byte size for the blob header. */
+function formatBytes(n: number): string {
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+  return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function entryKind(entry: TreeEntry): string {
+  return entry.type === "tree" ? "directory" : "file";
+}
+
+/**
+ * Repo code view — a read-only browser over the Artifacts read surface
+ * (tree / blob / history). Navigation lives in the URL (`?path=` for the
+ * directory, `?file=` for the open file) so links are shareable and the
+ * back button works.
+ */
+export function RepoDetailPage() {
+  const params = useParams();
+  const name = params.name ?? "";
+  const [search, setSearch] = useSearchParams();
+
+  const path = search.get("path") ?? "";
+  const file = search.get("file");
+
+  const repo = useRepo(name);
+  const tree = useRepoTree(name, path);
+  const blob = useRepoBlob(name, file);
+  const log = useRepoLog(name);
+
+  const entries = tree.data?.entries ?? [];
+
+  // Directories first, then files, each alphabetical.
+  const sorted = [...entries].sort((a, b) => {
+    const rank = (e: TreeEntry) => (e.type === "tree" ? 0 : 1);
+    return rank(a) - rank(b) || a.name.localeCompare(b.name);
+  });
+
+  const openDir = (nextPath: string) => {
+    const next = new URLSearchParams();
+    if (nextPath) next.set("path", nextPath);
+    setSearch(next);
+  };
+
+  const openFile = (nextFile: string) => {
+    const next = new URLSearchParams();
+    if (path) next.set("path", path);
+    next.set("file", nextFile);
+    setSearch(next);
+  };
+
+  const closeFile = () => {
+    const next = new URLSearchParams();
+    if (path) next.set("path", path);
+    setSearch(next);
+  };
+
+  const crumbs = path ? path.split("/") : [];
+
+  return (
+    <>
+      <div className="mb-4">
+        <Link
+          to={routes.repos}
+          className="inline-flex items-center gap-1.5 text-sm text-kumo-subtle hover:text-kumo-strong"
+        >
+          <ArrowLeftIcon size={14} />
+          All repositories
+        </Link>
+      </div>
+
+      <PageHeader
+        title={name}
+        description={
+          repo.data?.description ?? "Browse the repository at a ref. No clone required."
+        }
+        actions={
+          repo.data ? (
+            <div className="flex items-center gap-2">
+              <Badge variant="secondary">{repo.data.defaultBranch}</Badge>
+              <Badge variant={repo.data.readOnly ? "secondary" : "success"}>
+                {repo.data.readOnly ? "read-only" : "writable"}
+              </Badge>
+            </div>
+          ) : null
+        }
+      />
+
+      <div className="grid gap-6 lg:grid-cols-5">
+        <div className="lg:col-span-2">
+          <SectionCard
+            title="Files"
+            description={tree.data ? `at ${tree.data.ref}` : undefined}
+            contentClassName="p-0"
+          >
+            <div className="flex flex-wrap items-center gap-1 border-b border-kumo-hairline px-4 py-2">
+              <button
+                type="button"
+                onClick={() => openDir("")}
+                className="rounded px-1.5 py-0.5 font-mono text-xs text-kumo-strong hover:underline"
+              >
+                {name || "root"}
+              </button>
+              {crumbs.map((seg, i) => {
+                const nextPath = crumbs.slice(0, i + 1).join("/");
+                return (
+                  <span key={nextPath} className="flex items-center gap-1">
+                    <span className="text-kumo-subtle">/</span>
+                    <button
+                      type="button"
+                      onClick={() => openDir(nextPath)}
+                      className="rounded px-1.5 py-0.5 font-mono text-xs text-kumo-strong hover:underline"
+                    >
+                      {seg}
+                    </button>
+                  </span>
+                );
+              })}
+            </div>
+
+            <AsyncBoundary
+              isLoading={tree.isLoading}
+              isError={tree.isError}
+              error={tree.error}
+              isEmpty={sorted.length === 0}
+              emptyTitle="Empty directory"
+              emptyDescription="This directory has no entries at this ref."
+              onRetry={() => tree.refetch()}
+              skeleton={<SkeletonTable rows={6} cols={2} />}
+            >
+              <Table>
+                <Table.Header>
+                  <Table.Row>
+                    <Table.Head>Name</Table.Head>
+                    <Table.Head>Type</Table.Head>
+                  </Table.Row>
+                </Table.Header>
+                <Table.Body>
+                  {sorted.map((entry) => {
+                    const isDir = entry.type === "tree";
+                    const selected = entry.path === file;
+                    return (
+                      <Table.Row
+                        key={entry.path}
+                        className={selected ? "bg-kumo-tint" : undefined}
+                      >
+                        <Table.Cell>
+                          <button
+                            type="button"
+                            onClick={() => (isDir ? openDir(entry.path) : openFile(entry.path))}
+                            className="flex min-w-0 items-center gap-2 text-left hover:underline"
+                          >
+                            {isDir ? (
+                              <FolderIcon size={16} weight="duotone" className="shrink-0" />
+                            ) : (
+                              <FileIcon size={16} weight="duotone" className="shrink-0" />
+                            )}
+                            <span className="truncate font-mono text-xs">{entry.name}</span>
+                          </button>
+                        </Table.Cell>
+                        <Table.Cell>
+                          <Text variant="secondary" size="xs">
+                            {entryKind(entry)}
+                          </Text>
+                        </Table.Cell>
+                      </Table.Row>
+                    );
+                  })}
+                </Table.Body>
+              </Table>
+            </AsyncBoundary>
+          </SectionCard>
+        </div>
+
+        <div className="space-y-6 lg:col-span-3">
+          <SectionCard
+            title="File"
+            description={file ?? "Select a file to read it here"}
+            contentClassName="p-0"
+          >
+            {!file ? (
+              <div className="px-4 py-10 text-center">
+                <Text variant="secondary" size="sm">
+                  Choose a file from the tree to read its contents.
+                </Text>
+              </div>
+            ) : (
+              <AsyncBoundary
+                isLoading={blob.isLoading}
+                isError={blob.isError}
+                error={blob.error}
+                onRetry={() => blob.refetch()}
+                skeleton={
+                  <div className="space-y-3 p-4">
+                    <SkeletonLine width={40} height={11} />
+                    <SkeletonLine width={100} height={11} />
+                    <SkeletonLine width={90} height={11} />
+                    <SkeletonLine width={95} height={11} />
+                  </div>
+                }
+              >
+                {blob.data ? <BlobView blob={blob.data} /> : null}
+              </AsyncBoundary>
+            )}
+          </SectionCard>
+
+          <SectionCard
+            title="History"
+            description={
+              log.data ? `${log.data.commits.length} commit(s) at ${log.data.ref}` : undefined
+            }
+            contentClassName="p-0"
+          >
+            <AsyncBoundary
+              isLoading={log.isLoading}
+              isError={log.isError}
+              error={log.error}
+              isEmpty={(log.data?.commits.length ?? 0) === 0}
+              emptyTitle="No commits"
+              emptyDescription="This repository has no commit history yet."
+              onRetry={() => log.refetch()}
+              skeleton={<SkeletonTable rows={4} cols={3} />}
+            >
+              <Table>
+                <Table.Header>
+                  <Table.Row>
+                    <Table.Head>Commit</Table.Head>
+                    <Table.Head>Author</Table.Head>
+                    <Table.Head>When</Table.Head>
+                  </Table.Row>
+                </Table.Header>
+                <Table.Body>
+                  {log.data?.commits.map((c) => (
+                    <Table.Row key={c.hash}>
+                      <Table.Cell>
+                        <div className="flex min-w-0 items-center gap-2">
+                          <GitCommitIcon
+                            size={16}
+                            className="shrink-0 text-kumo-subtle"
+                            aria-hidden
+                          />
+                          <span className="truncate text-sm">{c.message}</span>
+                          <span className="shrink-0 font-mono text-xs text-kumo-subtle">
+                            {c.hash.slice(0, 7)}
+                          </span>
+                        </div>
+                      </Table.Cell>
+                      <Table.Cell>
+                        <Text variant="secondary" size="sm">
+                          {c.author.name}
+                        </Text>
+                      </Table.Cell>
+                      <Table.Cell>
+                        <span className="text-sm text-kumo-subtle">
+                          {relativeTime(c.committedAt * 1000)}
+                        </span>
+                      </Table.Cell>
+                    </Table.Row>
+                  ))}
+                </Table.Body>
+              </Table>
+            </AsyncBoundary>
+          </SectionCard>
+        </div>
+      </div>
+    </>
+  );
+}
+
+/** Blob body — inline text, or a notice for binary / oversized files. */
+function BlobView({ blob }: { blob: RepoBlob }) {
+  return (
+    <div>
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-kumo-hairline px-4 py-2">
+        <div className="flex min-w-0 items-center gap-2">
+          <span className="truncate font-mono text-xs text-kumo-strong">{blob.path}</span>
+          <Badge variant="secondary">{formatBytes(blob.size)}</Badge>
+        </div>
+        <span className="font-mono text-xs text-kumo-subtle">{blob.mime}</span>
+      </div>
+
+      {blob.binary ? (
+        <div className="p-4">
+          <Banner
+            variant="secondary"
+            title="Binary file"
+            description={`${blob.mime} · ${formatBytes(blob.size)}. Not rendered in the browser.`}
+          />
+        </div>
+      ) : blob.truncated ? (
+        <div className="p-4">
+          <Banner
+            variant="secondary"
+            title="File too large to preview"
+            description={`${formatBytes(blob.size)} exceeds the inline preview limit.`}
+          />
+        </div>
+      ) : (
+        <pre className="max-h-[28rem] overflow-auto px-4 py-3 font-mono text-xs leading-relaxed whitespace-pre text-kumo-strong">
+          {blob.content}
+        </pre>
+      )}
+    </div>
+  );
+}

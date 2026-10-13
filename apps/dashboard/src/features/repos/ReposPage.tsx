@@ -1,7 +1,9 @@
 import { Badge, Banner, Table, Text } from "@cloudflare/kumo";
 import { StackIcon } from "@phosphor-icons/react";
+import { Link } from "react-router-dom";
 import { useRepos } from "../../lib/api/queries";
 import { relativeTime, toMs } from "../../lib/format";
+import { repoDetailPath } from "../../components/layout/nav";
 import { usePaged } from "../../lib/usePaged";
 import { PageHeader } from "../../components/ui/PageHeader";
 import { SectionCard } from "../../components/ui/SectionCard";
@@ -43,7 +45,7 @@ export function ReposPage() {
           emptyTitle="No repositories"
           emptyDescription="Create a repository to start coordinating agents."
           onRetry={() => repos.refetch()}
-          skeleton={<SkeletonTable rows={6} cols={4} />}
+          skeleton={<SkeletonTable rows={6} cols={5} />}
         >
           <Table>
             <Table.Header>
@@ -52,13 +54,14 @@ export function ReposPage() {
                 <Table.Head>Default branch</Table.Head>
                 <Table.Head>Last push</Table.Head>
                 <Table.Head>Access</Table.Head>
+                <Table.Head> </Table.Head>
               </Table.Row>
             </Table.Header>
             <Table.Body>
               {pages.slice.map((r) => (
                 <Table.Row key={r.name}>
                   <Table.Cell>
-                    <div className="min-w-0">
+                    <Link to={repoDetailPath(r.name)} className="block min-w-0 hover:underline">
                       <Text size="sm" bold>
                         {r.name}
                       </Text>
@@ -67,7 +70,7 @@ export function ReposPage() {
                           {r.description}
                         </Text>
                       ) : null}
-                    </div>
+                    </Link>
                   </Table.Cell>
                   <Table.Cell>
                     <span className="font-mono text-xs">{r.defaultBranch ?? "main"}</span>
@@ -81,6 +84,14 @@ export function ReposPage() {
                     <Badge variant={r.readOnly ? "secondary" : "success"}>
                       {r.readOnly ? "read-only" : "writable"}
                     </Badge>
+                  </Table.Cell>
+                  <Table.Cell>
+                    <Link
+                      to={repoDetailPath(r.name)}
+                      className="inline-flex items-center rounded-md border border-kumo-hairline px-2.5 py-1 text-xs text-kumo-strong hover:bg-kumo-tint"
+                    >
+                      Browse
+                    </Link>
                   </Table.Cell>
                 </Table.Row>
               ))}

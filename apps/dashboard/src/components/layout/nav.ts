@@ -30,6 +30,9 @@ export const routes = {
   apiReference: "/v1/reference",
 } as const;
 
+/** Detail routes are parameterized — not part of the flat `routes` map. */
+export const repoDetailPath = (name: string) => `/playground/repos/${name}`;
+
 /** Primary navigation — used by the sidebar, ⌘K palette, and overview "View all" links. */
 export const NAV: NavItem[] = [
   {

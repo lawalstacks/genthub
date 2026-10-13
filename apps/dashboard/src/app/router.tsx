@@ -7,6 +7,7 @@ import { CoordinationPage } from "../features/coordination/CoordinationPage";
 import { FleetPage } from "../features/fleet/FleetPage";
 import { ChangesPage } from "../features/changes/ChangesPage";
 import { ReposPage } from "../features/repos/ReposPage";
+import { RepoDetailPage } from "../features/repos/RepoDetailPage";
 import { LandingPage } from "../features/landing/LandingPage";
 import { DocsPage } from "../features/docs/DocsPage";
 
@@ -34,6 +35,7 @@ const router = createBrowserRouter([
       { path: "fleet", element: <FleetPage /> },
       { path: "changes", element: <ChangesPage /> },
       { path: "repos", element: <ReposPage /> },
+      { path: "repos/:name", element: <RepoDetailPage /> },
     ],
   },
   { path: "/docs", element: <DocsPage /> },

@@ -108,3 +108,63 @@ export interface Health {
   version: string;
   time: number;
 }
+
+/** ── Content read surface (repo code view) ──────────────────────────────── */
+
+export interface RepoInfo {
+  id: string;
+  name: string;
+  description: string | null;
+  defaultBranch: string;
+  createdAt: string;
+  updatedAt: string;
+  lastPushAt: string | null;
+  source: string | null;
+  readOnly: boolean;
+  remote: string;
+}
+
+export type TreeEntryType = "tree" | "blob" | "symlink" | "gitlink" | "exec";
+
+export interface TreeEntry {
+  name: string;
+  path: string;
+  type: TreeEntryType;
+  mode: string;
+  hash: string;
+}
+
+export interface RepoTree {
+  repo: string;
+  ref: string;
+  resolvedCommit: string;
+  path: string;
+  commit: { hash: string; message: string; committedAt: number };
+  entries: TreeEntry[];
+}
+
+export interface RepoBlob {
+  repo: string;
+  ref: string;
+  path: string;
+  size: number;
+  mime: string;
+  binary: boolean;
+  truncated: boolean;
+  content: string | null;
+}
+
+export interface RepoCommit {
+  hash: string;
+  treeHash: string;
+  message: string;
+  author: { name: string; email: string };
+  committedAt: number;
+  parents: string[];
+}
+
+export interface RepoHistory {
+  repo: string;
+  ref: string;
+  commits: RepoCommit[];
+}

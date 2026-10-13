@@ -3,14 +3,21 @@ import { requireActor, createdByOf } from "../../lib/actor";
 import { ErrorSchema, createRouter } from "../../lib/openapi";
 import { reposService } from "./repos.service";
 import {
+  BlobQuery,
   CreateRepoBody,
   ForkRepoBody,
+  HistoryQuery,
   ListReposQuery,
   MintTokenBody,
   MintedRepoSchema,
   MintedTokenSchema,
+  RepoBlobSchema,
+  RepoHistorySchema,
+  RepoInfoSchema,
   RepoListSchema,
   RepoNameParam,
+  RepoTreeSchema,
+  TreeQuery,
 } from "./repos.validator";
 
 /** Artifacts repo lifecycle: create, fork, scoped-token minting, listing. */
@@ -125,4 +132,84 @@ reposRouter.openapi(mintRoute, async (c) => {
   const actor = c.get("actor");
   const minted = await reposService(c.env).mintToken(name, scope, ttl, actor);
   return c.json({ repo: name, scope, ...minted }, 201);
+});
+
+// GET /v1/repos/{name} — repo metadata (public)
+const infoRoute = createRoute({
+  method: "get",
+  path: "/{name}",
+  tags: ["repos"],
+  summary: "Get repository metadata (public)",
+  request: { params: RepoNameParam },
+  responses: {
+    200: { description: "Repo", content: { "application/json": { schema: RepoInfoSchema } } },
+    404: { description: "Not found", content: { "application/json": { schema: ErrorSchema } } },
+  },
+});
+
+reposRouter.openapi(infoRoute, async (c) => {
+  const { name } = c.req.valid("param");
+  return c.json(await reposService(c.env).info(name), 200);
+});
+
+// GET /v1/repos/{name}/tree — directory listing at a ref (public)
+const treeRoute = createRoute({
+  method: "get",
+  path: "/{name}/tree",
+  tags: ["repos"],
+  summary: "List a directory at a ref (public)",
+  description:
+    "Contents-style listing. Resolves the ref (branch, tag, or commit) to a commit and returns the immediate children of `path`, each with its repo-relative path for navigation.",
+  request: { params: RepoNameParam, query: TreeQuery },
+  responses: {
+    200: { description: "Tree", content: { "application/json": { schema: RepoTreeSchema } } },
+    404: {
+      description: "Ref or path not found",
+      content: { "application/json": { schema: ErrorSchema } },
+    },
+  },
+});
+
+reposRouter.openapi(treeRoute, async (c) => {
+  const { name } = c.req.valid("param");
+  return c.json(await reposService(c.env).tree(name, c.req.valid("query")), 200);
+});
+
+// GET /v1/repos/{name}/blob — file content at a ref (public)
+const blobRoute = createRoute({
+  method: "get",
+  path: "/{name}/blob",
+  tags: ["repos"],
+  summary: "Read a file at a ref (public)",
+  description:
+    "Returns textual content inline (bounded by a size cap); binary or oversized files return metadata only.",
+  request: { params: RepoNameParam, query: BlobQuery },
+  responses: {
+    200: { description: "Blob", content: { "application/json": { schema: RepoBlobSchema } } },
+    404: { description: "File not found", content: { "application/json": { schema: ErrorSchema } } },
+  },
+});
+
+reposRouter.openapi(blobRoute, async (c) => {
+  const { name } = c.req.valid("param");
+  const { ref, path } = c.req.valid("query");
+  return c.json(await reposService(c.env).blob(name, { ref, path }), 200);
+});
+
+// GET /v1/repos/{name}/log — commit history at a ref (public)
+const logRoute = createRoute({
+  method: "get",
+  path: "/{name}/log",
+  tags: ["repos"],
+  summary: "List commit history at a ref (public)",
+  request: { params: RepoNameParam, query: HistoryQuery },
+  responses: {
+    200: { description: "History", content: { "application/json": { schema: RepoHistorySchema } } },
+    404: { description: "Not found", content: { "application/json": { schema: ErrorSchema } } },
+  },
+});
+
+reposRouter.openapi(logRoute, async (c) => {
+  const { name } = c.req.valid("param");
+  return c.json(await reposService(c.env).history(name, c.req.valid("query")), 200);
 });

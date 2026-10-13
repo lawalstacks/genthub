@@ -7,7 +7,11 @@ import type {
   Health,
   LeaseEvents,
   LeaseList,
+  RepoBlob,
+  RepoHistory,
+  RepoInfo,
   RepoSummary,
+  RepoTree,
   Task,
 } from "./types";
 
@@ -22,7 +26,15 @@ export const queryKeys = {
   events: (repo: string, limit = 50) => ["events", repo, limit] as const,
   /** Prefix for the events cache regardless of limit — used for invalidation. */
   eventsRoot: (repo: string) => ["events", repo] as const,
+  /** Content read surface — keyed by repo + path so navigation caches cleanly. */
+  repo: (name: string) => ["repo", name] as const,
+  repoTree: (name: string, path: string) => ["repo", name, "tree", path] as const,
+  repoBlob: (name: string, path: string) => ["repo", name, "blob", path] as const,
+  repoLog: (name: string, limit: number) => ["repo", name, "log", limit] as const,
 };
+
+/** Repo content is immutable per ref — no live polling; cache generously. */
+const CONTENT_STALE_MS = 60_000;
 
 /** Health is checked less aggressively than coordination traffic. */
 const HEALTH_MS = 15_000;
@@ -93,6 +105,42 @@ export function useEvents(repo: string, limit = 50) {
     queryFn: () => apiFetch<LeaseEvents>(`/leases/events${qs({ repo, limit })}`),
     enabled: Boolean(repo),
     refetchInterval: intervalMs,
+  });
+}
+
+export function useRepo(name: string) {
+  return useQuery({
+    queryKey: queryKeys.repo(name),
+    queryFn: () => apiFetch<RepoInfo>(`/repos/${name}`),
+    enabled: Boolean(name),
+    staleTime: CONTENT_STALE_MS,
+  });
+}
+
+export function useRepoTree(name: string, path: string) {
+  return useQuery({
+    queryKey: queryKeys.repoTree(name, path),
+    queryFn: () => apiFetch<RepoTree>(`/repos/${name}/tree${qs({ path })}`),
+    enabled: Boolean(name),
+    staleTime: CONTENT_STALE_MS,
+  });
+}
+
+export function useRepoBlob(name: string, path: string | null) {
+  return useQuery({
+    queryKey: queryKeys.repoBlob(name, path ?? ""),
+    queryFn: () => apiFetch<RepoBlob>(`/repos/${name}/blob${qs({ path })}`),
+    enabled: Boolean(name) && Boolean(path),
+    staleTime: CONTENT_STALE_MS,
+  });
+}
+
+export function useRepoLog(name: string, limit = 20) {
+  return useQuery({
+    queryKey: queryKeys.repoLog(name, limit),
+    queryFn: () => apiFetch<RepoHistory>(`/repos/${name}/log${qs({ limit })}`),
+    enabled: Boolean(name),
+    staleTime: CONTENT_STALE_MS,
   });
 }
 
