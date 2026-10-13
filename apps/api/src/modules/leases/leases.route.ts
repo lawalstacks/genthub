@@ -1,5 +1,4 @@
 import { createRoute } from "@hono/zod-openapi";
-import { requireAdmin } from "../../lib/auth";
 import { ErrorSchema, createRouter } from "../../lib/openapi";
 import { leasesService } from "./leases.service";
 import {
@@ -15,18 +14,16 @@ import {
  */
 export const leasesRouter = createRouter();
 
-// GET /v1/leases?repo=<name> — active leases + counters for a repo
+// GET /v1/leases?repo=<name> — active leases + counters for a repo (public)
 const listRoute = createRoute({
   method: "get",
   path: "/",
   tags: ["leases"],
-  summary: "Active leases + counters for a repo",
-  middleware: [requireAdmin],
+  summary: "Active leases + counters for a repo (public)",
   request: { query: LeaseQuerySchema },
   responses: {
     200: { description: "Leases", content: { "application/json": { schema: LeaseListSchema } } },
     400: { description: "Bad request", content: { "application/json": { schema: ErrorSchema } } },
-    401: { description: "Unauthorized", content: { "application/json": { schema: ErrorSchema } } },
   },
 });
 
@@ -35,22 +32,31 @@ leasesRouter.openapi(listRoute, async (c) => {
   return c.json(await leasesService(c.env).list(repo), 200);
 });
 
-// GET /v1/leases/events?repo=<name>&limit=50 — recent coordination events
+// GET /v1/leases/events?repo=<name>&limit=50 — recent coordination events (public)
 const eventsRoute = createRoute({
   method: "get",
   path: "/events",
   tags: ["leases"],
-  summary: "Recent coordination events for a repo",
-  middleware: [requireAdmin],
+  summary: "Recent coordination events for a repo (public)",
   request: { query: LeaseEventsQuerySchema },
   responses: {
     200: { description: "Events", content: { "application/json": { schema: LeaseEventsSchema } } },
     400: { description: "Bad request", content: { "application/json": { schema: ErrorSchema } } },
-    401: { description: "Unauthorized", content: { "application/json": { schema: ErrorSchema } } },
   },
 });
 
 leasesRouter.openapi(eventsRoute, async (c) => {
   const { repo, limit } = c.req.valid("query");
   return c.json(await leasesService(c.env).events(repo, limit ?? 50), 200);
+});
+
+// GET /v1/leases/stream?repo=<name>&since=<seq> — live events (SSE, public).
+//
+// Not part of the OpenAPI document (EventSource can't be described by it), but
+// it is the push channel that replaces polling on the dashboard. Events flow
+// from the repo's RepoCoordinator Durable Object straight to the browser.
+leasesRouter.get("/stream", async (c) => {
+  const repo = c.req.query("repo");
+  if (!repo) return c.json({ error: "repo query parameter is required" }, 400);
+  return leasesService(c.env).stream(repo, c.req.raw);
 });

@@ -24,5 +24,10 @@ export function leasesService(env: Env) {
     async events(repo: string, limit = 50) {
       return { repo, events: await coordinatorFor(env, repo).recentEvents(limit) };
     },
+
+    /** Stream coordination events for a repo as they happen (SSE passthrough). */
+    async stream(repo: string, request: Request): Promise<Response> {
+      return coordinatorFor(env, repo).fetch(request);
+    },
   };
 }

@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="light dark" />
+    <meta
+      name="description"
+      content="Genthub — the coordination-first Git platform for concurrent agents. Watch leases, prevented conflicts, and agent activity live."
+    />
+    <title>Genthub — Coordination Console</title>
+    <script>
+      // Apply the stored theme before first paint so there is no light/dark flash.
+      // Kumo reads the `data-mode` attribute on <html> ([data-mode=dark]).
+      (function () {
+        try {
+          var stored = localStorage.getItem("genthub.theme") || "system";
+          var dark =
+            stored === "dark" ||
+            (stored === "system" &&
+              window.matchMedia("(prefers-color-scheme: dark)").matches);
+          document.documentElement.dataset.mode = dark ? "dark" : "light";
+        } catch (e) {
+          document.documentElement.dataset.mode = "light";
+        }
+      })();
+    </script>
+  </head>
+  <body class="bg-kumo-canvas text-kumo-default">
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

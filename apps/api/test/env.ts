@@ -31,8 +31,12 @@ export async function queryD1<T>(sql: string, ...params: unknown[]): Promise<T[]
 }
 
 export function adminHeaders(extra: Record<string, string> = {}): Record<string, string> {
+  // Read the token from the runtime env rather than hardcoding it: Miniflare
+  // loads `apps/api/.dev.vars` for local dev, which overrides the
+  // wrangler.test.jsonc var. Using the live env keeps tests correct either way.
+  const token = (runtimeEnv as unknown as { ADMIN_TOKEN?: string }).ADMIN_TOKEN ?? "test-admin-token";
   return {
-    authorization: "Bearer test-admin-token",
+    authorization: `Bearer ${token}`,
     "content-type": "application/json",
     ...extra,
   };

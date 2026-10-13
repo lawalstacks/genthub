@@ -13,16 +13,14 @@ import {
 /** Task registry over D1. */
 export const tasksRouter = createRouter();
 
-// GET /v1/tasks — list tasks (newest first)
+// GET /v1/tasks — list tasks (newest first). Public.
 const listRoute = createRoute({
   method: "get",
   path: "/",
   tags: ["tasks"],
-  summary: "List tasks (newest first)",
-  middleware: [requireAdmin],
+  summary: "List tasks (newest first) (public)",
   responses: {
     200: { description: "Tasks", content: { "application/json": { schema: TaskListSchema } } },
-    401: { description: "Unauthorized", content: { "application/json": { schema: ErrorSchema } } },
   },
 });
 
@@ -52,17 +50,15 @@ tasksRouter.openapi(createTaskRoute, async (c) => {
   return c.json({ task }, 201);
 });
 
-// GET /v1/tasks/{id} — task detail + its changes
+// GET /v1/tasks/{id} — task detail + its changes (public)
 const detailRoute = createRoute({
   method: "get",
   path: "/{id}",
   tags: ["tasks"],
-  summary: "Task detail with its changes",
-  middleware: [requireAdmin],
+  summary: "Task detail with its changes (public)",
   request: { params: TaskIdParam },
   responses: {
     200: { description: "Task", content: { "application/json": { schema: TaskDetailSchema } } },
-    401: { description: "Unauthorized", content: { "application/json": { schema: ErrorSchema } } },
     404: { description: "Not found", content: { "application/json": { schema: ErrorSchema } } },
   },
 });

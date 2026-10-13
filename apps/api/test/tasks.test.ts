@@ -17,8 +17,8 @@ async function createTask(goal: string): Promise<{ id: string }> {
 }
 
 describe("tasks — change registry over D1", () => {
-  it("protects task routes behind admin auth", async () => {
-    expect((await request("/v1/tasks")).status).toBe(401);
+  it("exposes task reads publicly and requires auth for writes", async () => {
+    expect((await request("/v1/tasks")).status).toBe(200);
     expect(
       (
         await request("/v1/tasks", {

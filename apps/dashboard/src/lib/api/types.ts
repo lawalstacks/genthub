@@ -1,0 +1,110 @@
+/**
+ * Hand-written types mirroring the API's OpenAPI schemas.
+ * Kept intentionally small and dependency-free; the API is the source of truth
+ * (see GET /v1/openapi.json). These are the *read* shapes the console consumes.
+ */
+
+export type ScopeMode = "exclusive" | "shared";
+
+export interface RegionScope {
+  file: string;
+  start?: number;
+  end?: number;
+}
+
+export interface Scope {
+  paths?: string[];
+  symbols?: string[];
+  regions?: RegionScope[];
+  mode: ScopeMode;
+}
+
+export interface RepoSummary {
+  id?: string;
+  name: string;
+  description?: string | null;
+  defaultBranch?: string;
+  createdAt?: string;
+  updatedAt?: string;
+  lastPushAt?: string | null;
+  readOnly?: boolean;
+  status?: string;
+  jurisdiction?: string;
+  remote?: string;
+}
+
+export interface Task {
+  id: string;
+  goal: string;
+  baselineRepo: string | null;
+  baselineCommit: string | null;
+  status: string;
+  createdAt: number;
+}
+
+export interface Change {
+  id: string;
+  taskId: string;
+  agentId: string;
+  repoName: string;
+  branch: string;
+  intent: string;
+  scope: Scope;
+  status: string;
+  headCommit?: string | null;
+  createdAt: number;
+}
+
+export interface Lease {
+  id: string;
+  changeId: string;
+  agentId: string;
+  repoName: string;
+  scope: Scope;
+  grantedAt: number;
+  expiresAt: number;
+}
+
+export interface CoordinatorStats {
+  active: number;
+  granted: number;
+  denied: number;
+  expired: number;
+}
+
+export interface LeaseList {
+  repo: string;
+  activeCount: number;
+  conflicted: number;
+  stats: CoordinatorStats;
+  leases: Lease[];
+}
+
+export interface CoordinatorEvent {
+  seq: number;
+  type: string;
+  changeId: string | null;
+  agentId: string | null;
+  repoName: string | null;
+  detail: unknown;
+  createdAt: number;
+}
+
+export interface LeaseEvents {
+  repo: string;
+  events: CoordinatorEvent[];
+}
+
+export interface Agent {
+  id: string;
+  name: string;
+  trustTier: number;
+  createdAt: number;
+}
+
+export interface Health {
+  ok: boolean;
+  service: string;
+  version: string;
+  time: number;
+}

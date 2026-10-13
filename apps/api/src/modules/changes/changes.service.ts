@@ -65,6 +65,13 @@ export function changesService(env: Env) {
       };
     },
 
+    async list(filters: { repo?: string; status?: string; limit?: number }) {
+      const rows = await repo.list(filters);
+      return {
+        changes: rows.map((row) => ({ ...row, scope: JSON.parse(row.scope) as Scope })),
+      };
+    },
+
     async detail(id: string) {
       const [change] = await repo.findById(id);
       if (!change) throw AppError.notFound("not found");

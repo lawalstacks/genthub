@@ -164,4 +164,29 @@ describe("changes — intent declaration + scope validation", () => {
     const body = (await res.json()) as { changes: Array<{ agentId: string }> };
     expect(body.changes.some((c) => c.agentId === "agent-3")).toBe(true);
   });
+
+  it("lists changes publicly and filters by repo", async () => {
+    const taskId = await seedTask();
+    await request("/v1/changes", {
+      method: "POST",
+      headers: adminHeaders(),
+      body: JSON.stringify({
+        taskId,
+        agentId: "agent-list",
+        repoName: "list-repo",
+        intent: "list me",
+        scope: exclusiveScope,
+      }),
+    });
+
+    const res = await request("/v1/changes?repo=list-repo");
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { changes: Array<{ repoName: string; scope: Scope }> };
+    expect(body.changes.length).toBeGreaterThan(0);
+    expect(body.changes.every((c) => c.repoName === "list-repo")).toBe(true);
+    expect(body.changes[0].scope.mode).toBe("exclusive");
+
+    const filteredOut = await request("/v1/changes?repo=does-not-exist");
+    expect(((await filteredOut.json()) as { changes: unknown[] }).changes).toHaveLength(0);
+  });
 });

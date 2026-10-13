@@ -1,0 +1,6 @@
+# Copy to `.dev.vars` (gitignored) for local `wrangler dev`.
+#
+# The API requires ADMIN_TOKEN to authorize mutations. In production this is a
+# Worker secret (`wrangler secret put ADMIN_TOKEN`); locally, put a throwaway
+# value here. NEVER commit the real secret.
+ADMIN_TOKEN=dev-admin-token

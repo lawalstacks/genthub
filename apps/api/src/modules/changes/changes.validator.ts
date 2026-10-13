@@ -82,6 +82,19 @@ export const LeaseDeniedSchema = z
 
 export const ChangeDetailSchema = z.object({ change: ChangeSchema }).openapi("ChangeDetail");
 
+export const ChangeListQuerySchema = z.object({
+  repo: z.string().optional().openapi({ param: { name: "repo", in: "query" } }),
+  status: z.string().optional().openapi({ param: { name: "status", in: "query" } }),
+  limit: z.coerce.number().int().min(1).max(200).optional().openapi({
+    param: { name: "limit", in: "query" },
+    example: 50,
+  }),
+});
+
+export const ChangeListSchema = z
+  .object({ changes: z.array(ChangeSchema) })
+  .openapi("ChangeList");
+
 export const ReleaseResultSchema = z
   .object({ changeId: z.string(), released: z.boolean() })
   .openapi("ReleaseResult");

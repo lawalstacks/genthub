@@ -21,6 +21,8 @@ export interface CoordinatorClient {
   leaseFor(changeId: string): Promise<Lease | null>;
   stats(): Promise<CoordinatorStats>;
   recentEvents(limit?: number): Promise<CoordinatorEvent[]>;
+  /** Open the repo's live event stream (Server-Sent Events). */
+  fetch(request: Request): Promise<Response>;
 }
 
 /**

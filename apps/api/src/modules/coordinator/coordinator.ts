@@ -2,7 +2,7 @@ import { DurableObject } from "cloudflare:workers";
 import type { Intent, Lease, Scope } from "@genthub/contracts";
 import { canonicalScope, leaseDecision } from "@genthub/core";
 import { drizzle, type DrizzleSqliteDODatabase } from "drizzle-orm/durable-sqlite";
-import { and, count, desc, eq, lte, min, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, gt, lte, min, sql } from "drizzle-orm";
 import { coordinatorEvents, coordinatorSchema, counters, leases } from "./coordinator.schema";
 
 /**
@@ -67,6 +67,14 @@ function clampTtl(ttlMs: number | undefined): number {
 
 export class RepoCoordinator extends DurableObject<Env> {
   private readonly db: DrizzleSqliteDODatabase<typeof coordinatorSchema>;
+
+  // Live stream state (Server-Sent Events). `clients` are the open subscriber
+  // controllers; `pending` buffers events recorded *inside* a transaction so we
+  // only push them once the transaction commits.
+  private readonly encoder = new TextEncoder();
+  private readonly clients = new Set<ReadableStreamDefaultController<Uint8Array>>();
+  private pending: CoordinatorEvent[] = [];
+  private heartbeat: ReturnType<typeof setInterval> | null = null;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -197,6 +205,7 @@ export class RepoCoordinator extends DurableObject<Env> {
 
     // Alarm is best-effort proactive reclamation; expiry is also enforced
     // lazily on every read, so correctness never depends on the alarm firing.
+    this.flush();
     if (outcome.allowed) await this.syncAlarm();
     return outcome;
   }
@@ -207,6 +216,7 @@ export class RepoCoordinator extends DurableObject<Env> {
     const released = this.ctx.storage.transactionSync(() =>
       this.releaseChange(changeId, now, "released"),
     );
+    this.flush();
     await this.syncAlarm();
     return released;
   }
@@ -214,16 +224,18 @@ export class RepoCoordinator extends DurableObject<Env> {
   /** Active leases for this repo, expired ones already pruned. */
   async listActive(): Promise<Lease[]> {
     const now = Date.now();
-    return this.ctx.storage.transactionSync(() => {
+    const active = this.ctx.storage.transactionSync(() => {
       this.expireLeases(now);
       return this.activeLeases();
     });
+    this.flush();
+    return active;
   }
 
   /** The current active lease held by a change, if any. */
   async leaseFor(changeId: string): Promise<Lease | null> {
     const now = Date.now();
-    return this.ctx.storage.transactionSync(() => {
+    const lease = this.ctx.storage.transactionSync(() => {
       this.expireLeases(now);
       const row = this.db
         .select()
@@ -232,12 +244,14 @@ export class RepoCoordinator extends DurableObject<Env> {
         .get();
       return row ? rowToLease(row) : null;
     });
+    this.flush();
+    return lease;
   }
 
   /** Counters for the dashboard ("conflicts prevented" headline). */
   async stats(): Promise<CoordinatorStats> {
     const now = Date.now();
-    return this.ctx.storage.transactionSync(() => {
+    const stats = this.ctx.storage.transactionSync(() => {
       this.expireLeases(now);
       const activeRow = this.db
         .select({ n: count() })
@@ -251,6 +265,8 @@ export class RepoCoordinator extends DurableObject<Env> {
         expired: this.counter("expired"),
       };
     });
+    this.flush();
+    return stats;
   }
 
   /** Recent coordination events (newest first) for the live stream. */
@@ -274,6 +290,125 @@ export class RepoCoordinator extends DurableObject<Env> {
   }
 
   // -------------------------------------------------------------------------
+  // Live stream — Server-Sent Events.
+  // -------------------------------------------------------------------------
+
+  /**
+   * HTTP entrypoint for the Durable Object. Only the SSE stream is served over
+   * `fetch` — Durable Object RPC can't carry a streaming body.
+   */
+  async fetch(request: Request): Promise<Response> {
+    const url = new URL(request.url);
+    if (url.pathname.endsWith("/stream")) return this.stream(url);
+    return new Response("not found", { status: 404 });
+  }
+
+  /**
+   * Open an SSE stream. Backfills every event after the client's `since` cursor,
+   * then pushes new events as they are recorded. Comment heartbeats keep idle
+   * intermediaries from closing the connection.
+   */
+  private stream(url: URL): Response {
+    const since = Number(url.searchParams.get("since") ?? "0") || 0;
+    const clients = this.clients;
+    let ref: ReadableStreamDefaultController<Uint8Array> | null = null;
+
+    const body = new ReadableStream<Uint8Array>({
+      start: (controller) => {
+        ref = controller;
+        clients.add(controller);
+        controller.enqueue(this.encoder.encode("retry: 3000\n\n"));
+        controller.enqueue(this.encoder.encode(": connected\n\n"));
+        for (const event of this.eventsSince(since)) {
+          controller.enqueue(this.encodeEvent(event));
+        }
+        this.startHeartbeat();
+      },
+      cancel: () => {
+        if (ref) clients.delete(ref);
+        if (clients.size === 0) this.stopHeartbeat();
+      },
+    });
+
+    return new Response(body, {
+      headers: {
+        "content-type": "text/event-stream; charset=utf-8",
+        "cache-control": "no-cache, no-transform",
+        connection: "keep-alive",
+        "x-accel-buffering": "no",
+      },
+    });
+  }
+
+  private encodeEvent(event: CoordinatorEvent): Uint8Array {
+    return this.encoder.encode(`data: ${JSON.stringify(event)}\n\n`);
+  }
+
+  private eventsSince(since: number): CoordinatorEvent[] {
+    const rows = this.db
+      .select()
+      .from(coordinatorEvents)
+      .where(gt(coordinatorEvents.seq, since))
+      .orderBy(asc(coordinatorEvents.seq))
+      .limit(200)
+      .all();
+    return rows.map((r) => ({
+      seq: r.seq,
+      type: r.type,
+      changeId: r.changeId,
+      agentId: r.agentId,
+      repoName: r.repoName,
+      detail: r.detail ? JSON.parse(r.detail) : null,
+      createdAt: r.createdAt,
+    }));
+  }
+
+  /** Push events recorded during the last transaction to live subscribers. */
+  private flush(): void {
+    if (this.pending.length === 0) return;
+    const events = this.pending;
+    this.pending = [];
+    for (const event of events) this.broadcast(event);
+  }
+
+  private broadcast(event: CoordinatorEvent): void {
+    if (this.clients.size === 0) return;
+    const chunk = this.encodeEvent(event);
+    for (const controller of this.clients) {
+      try {
+        controller.enqueue(chunk);
+      } catch {
+        this.clients.delete(controller);
+      }
+    }
+  }
+
+  private startHeartbeat(): void {
+    if (this.heartbeat !== null) return;
+    this.heartbeat = setInterval(() => {
+      if (this.clients.size === 0) {
+        this.stopHeartbeat();
+        return;
+      }
+      const ping = this.encoder.encode(": ping\n\n");
+      for (const controller of this.clients) {
+        try {
+          controller.enqueue(ping);
+        } catch {
+          this.clients.delete(controller);
+        }
+      }
+    }, 20_000);
+  }
+
+  private stopHeartbeat(): void {
+    if (this.heartbeat !== null) {
+      clearInterval(this.heartbeat);
+      this.heartbeat = null;
+    }
+  }
+
+  // -------------------------------------------------------------------------
   // Alarm — reclaim leases from dead agents.
   // -------------------------------------------------------------------------
 
@@ -282,6 +417,7 @@ export class RepoCoordinator extends DurableObject<Env> {
     this.ctx.storage.transactionSync(() => {
       this.expireLeases(now);
     });
+    this.flush();
     await this.syncAlarm();
   }
 
@@ -361,7 +497,7 @@ export class RepoCoordinator extends DurableObject<Env> {
       now: number;
     },
   ): void {
-    this.db
+    const inserted = this.db
       .insert(coordinatorEvents)
       .values({
         type,
@@ -371,7 +507,19 @@ export class RepoCoordinator extends DurableObject<Env> {
         detail: p.detail === undefined ? null : JSON.stringify(p.detail),
         createdAt: p.now,
       })
-      .run();
+      .returning({ seq: coordinatorEvents.seq })
+      .get();
+
+    // Queue for the SSE stream; flushed once the enclosing transaction commits.
+    this.pending.push({
+      seq: inserted?.seq ?? 0,
+      type,
+      changeId: p.changeId ?? null,
+      agentId: p.agentId ?? null,
+      repoName: p.repoName ?? null,
+      detail: p.detail ?? null,
+      createdAt: p.now,
+    });
   }
 
   private bump(name: string, delta = 1): void {

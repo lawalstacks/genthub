@@ -1,0 +1,92 @@
+import { Badge, Banner, Table, Text } from "@cloudflare/kumo";
+import { StackIcon } from "@phosphor-icons/react";
+import { useRepos } from "../../lib/api/queries";
+import { relativeTime, toMs } from "../../lib/format";
+import { usePaged } from "../../lib/usePaged";
+import { PageHeader } from "../../components/ui/PageHeader";
+import { SectionCard } from "../../components/ui/SectionCard";
+import { AsyncBoundary } from "../../components/ui/AsyncBoundary";
+import { TablePagination } from "../../components/ui/TablePagination";
+
+export function ReposPage() {
+  const repos = useRepos();
+  const list = repos.data ?? [];
+  const pages = usePaged(list);
+
+  return (
+    <>
+      <PageHeader
+        title="Repositories"
+        description="Every repo the fleet coordinates around."
+      />
+
+      <div className="mb-6">
+        <Banner
+          variant="secondary"
+          icon={<StackIcon size={20} />}
+          title="Read-only preview"
+          description="You are browsing anonymously. Sign in with a magic link or GitHub to declare tasks and changes, claim leases, and push."
+        />
+      </div>
+
+      <SectionCard
+        title="Repositories"
+        description={`${list.length} repo(s)`}
+        contentClassName="p-0"
+      >
+        <AsyncBoundary
+          isLoading={repos.isLoading}
+          isError={repos.isError}
+          error={repos.error}
+          isEmpty={list.length === 0}
+          emptyTitle="No repositories"
+          emptyDescription="Create a repository to start coordinating agents."
+          onRetry={() => repos.refetch()}
+        >
+          <Table>
+            <Table.Header>
+              <Table.Row>
+                <Table.Head>Name</Table.Head>
+                <Table.Head>Default branch</Table.Head>
+                <Table.Head>Last push</Table.Head>
+                <Table.Head>Access</Table.Head>
+              </Table.Row>
+            </Table.Header>
+            <Table.Body>
+              {pages.slice.map((r) => (
+                <Table.Row key={r.name}>
+                  <Table.Cell>
+                    <div className="min-w-0">
+                      <Text size="sm" bold>
+                        {r.name}
+                      </Text>
+                      {r.description ? (
+                        <Text variant="secondary" size="xs" truncate>
+                          {r.description}
+                        </Text>
+                      ) : null}
+                    </div>
+                  </Table.Cell>
+                  <Table.Cell>
+                    <span className="font-mono text-xs">{r.defaultBranch ?? "main"}</span>
+                  </Table.Cell>
+                  <Table.Cell>
+                    <span className="text-sm text-kumo-subtle">
+                      {r.lastPushAt ? relativeTime(toMs(r.lastPushAt)) : "—"}
+                    </span>
+                  </Table.Cell>
+                  <Table.Cell>
+                    <Badge variant={r.readOnly ? "secondary" : "success"}>
+                      {r.readOnly ? "read-only" : "writable"}
+                    </Badge>
+                  </Table.Cell>
+                </Table.Row>
+              ))}
+            </Table.Body>
+          </Table>
+          <TablePagination {...pages} />
+        </AsyncBoundary>
+      </SectionCard>
+    </>
+  );
+}

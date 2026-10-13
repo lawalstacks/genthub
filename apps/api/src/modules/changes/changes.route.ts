@@ -5,6 +5,8 @@ import { changesService } from "./changes.service";
 import {
   ChangeDetailSchema,
   ChangeIdParam,
+  ChangeListQuerySchema,
+  ChangeListSchema,
   DeclareChangeBody,
   DeclaredChangeSchema,
   LeaseDeniedSchema,
@@ -23,6 +25,24 @@ export const changesRouter = createRouter();
 const authResponses = {
   401: { description: "Unauthorized", content: { "application/json": { schema: ErrorSchema } } },
 };
+
+// GET /v1/changes — list changes (newest first, optionally filtered). Public.
+const listRoute = createRoute({
+  method: "get",
+  path: "/",
+  tags: ["changes"],
+  summary: "List changes (newest first, optionally filtered) (public)",
+  request: { query: ChangeListQuerySchema },
+  responses: {
+    200: { description: "Changes", content: { "application/json": { schema: ChangeListSchema } } },
+    400: { description: "Bad request", content: { "application/json": { schema: ErrorSchema } } },
+  },
+});
+
+changesRouter.openapi(listRoute, async (c) => {
+  const filters = c.req.valid("query");
+  return c.json(await changesService(c.env).list(filters), 200);
+});
 
 // POST /v1/changes — declare an intent and attempt to lease it (atomic)
 const declareRoute = createRoute({
@@ -110,13 +130,12 @@ changesRouter.openapi(overlapRoute, async (c) => {
   return c.json({ overlap: changesService(c.env).checkOverlap(a, b) }, 200);
 });
 
-// GET /v1/changes/{id} — change + scope
+// GET /v1/changes/{id} — change + scope (public)
 const detailRoute = createRoute({
   method: "get",
   path: "/{id}",
   tags: ["changes"],
-  summary: "Get a change and its scope",
-  middleware: [requireAdmin],
+  summary: "Get a change and its scope (public)",
   request: { params: ChangeIdParam },
   responses: {
     200: {
@@ -124,7 +143,6 @@ const detailRoute = createRoute({
       content: { "application/json": { schema: ChangeDetailSchema } },
     },
     404: { description: "Not found", content: { "application/json": { schema: ErrorSchema } } },
-    ...authResponses,
   },
 });
 

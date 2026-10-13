@@ -132,8 +132,10 @@ describe("RepoCoordinator — Phase 1 exit criteria", () => {
 });
 
 describe("leases — coordination read-side", () => {
-  it("protects lease reads behind admin auth", async () => {
-    expect((await request("/v1/leases?repo=whatever")).status).toBe(401);
+  it("exposes lease reads publicly (the live console is open)", async () => {
+    const res = await request("/v1/leases?repo=whatever");
+    expect(res.status).toBe(200);
+    expect(((await res.json()) as { activeCount: number }).activeCount).toBe(0);
   });
 
   it("exposes active leases and the coordination event stream", async () => {

@@ -16,6 +16,13 @@
     }
   ],
 
+  // Coordination core — one Durable Object per repository, SQLite-backed.
+  // The coordinator is the atomic authority on scoped leases (Phase 1).
+  "durable_objects": {
+    "bindings": [{ "name": "COORDINATOR", "class_name": "RepoCoordinator" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["RepoCoordinator"] }],
+
   // D1 metadata storage — tasks, changes, agents registry.
   // Create with: wrangler d1 create genthub-db   then paste the id below.
   "d1_databases": [
@@ -26,6 +33,16 @@
       "migrations_dir": "migrations/"
     }
   ],
+
+  // Static Assets — the dashboard SPA is served by this same Worker, so the API
+  // and the console share one origin (HttpOnly cookies, no CORS). Everything
+  // under /v1/* always runs the Worker first; all other paths are assets, with
+  // a single-page-application fallback so client routes deep-link correctly.
+  "assets": {
+    "directory": "../dashboard/dist",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/v1/*"]
+  },
 
   "vars": {
     "ENVIRONMENT": "development"

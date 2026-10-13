@@ -1,0 +1,137 @@
+import { Grid, Table, Text } from "@cloudflare/kumo";
+import { useAgents, useTasks } from "../../lib/api/queries";
+import { relativeTime, shortId, toMs } from "../../lib/format";
+import { usePaged } from "../../lib/usePaged";
+import { PageHeader } from "../../components/ui/PageHeader";
+import { StatCard } from "../../components/ui/StatCard";
+import { SectionCard } from "../../components/ui/SectionCard";
+import { AsyncBoundary } from "../../components/ui/AsyncBoundary";
+import { TablePagination } from "../../components/ui/TablePagination";
+import { StatusBadge } from "../../components/ui/StatusBadge";
+
+export function FleetPage() {
+  const agents = useAgents();
+  const tasks = useTasks();
+
+  const agentList = agents.data ?? [];
+  const taskList = tasks.data ?? [];
+
+  const agentPages = usePaged(agentList);
+  const taskPages = usePaged(taskList);
+
+  return (
+    <>
+      <PageHeader
+        title="Fleet"
+        description="The actors doing the work and the tasks they are serving."
+      />
+
+      <Grid variant="4up" gap="base">
+        <StatCard label="Registered agents" value={agentList.length} hint="All trust tiers" />
+        <StatCard
+          label="Trusted agents"
+          value={agentList.filter((a) => a.trustTier > 0).length}
+          hint="Tier > 0"
+        />
+        <StatCard label="Tasks" value={taskList.length} hint="Across all repos" />
+        <StatCard
+          label="Open tasks"
+          value={taskList.filter((t) => t.status !== "done" && t.status !== "completed").length}
+          hint="Not yet complete"
+        />
+      </Grid>
+
+      <div className="mt-6 grid gap-6 lg:grid-cols-2">
+        <SectionCard
+          title="Agents"
+          description="Everything that can hold a lease."
+          contentClassName="p-0"
+        >
+          <AsyncBoundary
+            isLoading={agents.isLoading}
+            isError={agents.isError}
+            error={agents.error}
+            isEmpty={agentList.length === 0}
+            emptyTitle="No agents registered"
+            emptyDescription="Agents register when they first authenticate."
+            onRetry={() => agents.refetch()}
+          >
+            <Table>
+              <Table.Header>
+                <Table.Row>
+                  <Table.Head>Name</Table.Head>
+                  <Table.Head>ID</Table.Head>
+                  <Table.Head>Trust</Table.Head>
+                </Table.Row>
+              </Table.Header>
+              <Table.Body>
+                {agentPages.slice.map((a) => (
+                  <Table.Row key={a.id}>
+                    <Table.Cell>
+                      <Text size="sm">{a.name}</Text>
+                    </Table.Cell>
+                    <Table.Cell>
+                      <span className="font-mono text-xs text-kumo-subtle">{shortId(a.id)}</span>
+                    </Table.Cell>
+                    <Table.Cell>
+                      <Text variant="secondary" size="sm">
+                        tier {a.trustTier}
+                      </Text>
+                    </Table.Cell>
+                  </Table.Row>
+                ))}
+              </Table.Body>
+            </Table>
+            <TablePagination {...agentPages} />
+          </AsyncBoundary>
+        </SectionCard>
+
+        <SectionCard
+          title="Tasks"
+          description="Goals handed to the fleet."
+          contentClassName="p-0"
+        >
+          <AsyncBoundary
+            isLoading={tasks.isLoading}
+            isError={tasks.isError}
+            error={tasks.error}
+            isEmpty={taskList.length === 0}
+            emptyTitle="No tasks yet"
+            emptyDescription="Declare a task to give the fleet something to coordinate around."
+            onRetry={() => tasks.refetch()}
+          >
+            <Table>
+              <Table.Header>
+                <Table.Row>
+                  <Table.Head>Goal</Table.Head>
+                  <Table.Head>Status</Table.Head>
+                  <Table.Head>Created</Table.Head>
+                </Table.Row>
+              </Table.Header>
+              <Table.Body>
+                {taskPages.slice.map((t) => (
+                  <Table.Row key={t.id}>
+                    <Table.Cell>
+                      <Text size="sm" truncate>
+                        {t.goal}
+                      </Text>
+                    </Table.Cell>
+                    <Table.Cell>
+                      <StatusBadge status={t.status} />
+                    </Table.Cell>
+                    <Table.Cell>
+                      <span className="text-sm text-kumo-subtle">
+                        {relativeTime(toMs(t.createdAt))}
+                      </span>
+                    </Table.Cell>
+                  </Table.Row>
+                ))}
+              </Table.Body>
+            </Table>
+            <TablePagination {...taskPages} />
+          </AsyncBoundary>
+        </SectionCard>
+      </div>
+    </>
+  );
+}
