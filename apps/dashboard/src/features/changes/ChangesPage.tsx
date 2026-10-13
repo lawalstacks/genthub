@@ -26,6 +26,9 @@ const STATUS_OPTIONS = [
   { label: "All statuses", value: "all" },
   { label: "Declared", value: "declared" },
   { label: "Leased", value: "leased" },
+  { label: "Pushed", value: "pushed" },
+  { label: "Validated", value: "validated" },
+  { label: "Conflicted", value: "conflicted" },
   { label: "Merged", value: "merged" },
   { label: "Abandoned", value: "abandoned" },
 ];
