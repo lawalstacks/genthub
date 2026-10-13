@@ -1,0 +1,91 @@
+import { z } from "@hono/zod-openapi";
+
+export const RegionScopeSchema = z
+  .object({
+    file: z.string(),
+    start: z.number().optional(),
+    end: z.number().optional(),
+  })
+  .openapi("RegionScope");
+
+export const ScopeSchema = z
+  .object({
+    paths: z.array(z.string()).optional(),
+    symbols: z.array(z.string()).optional(),
+    regions: z.array(RegionScopeSchema).optional(),
+    mode: z.enum(["exclusive", "shared"]),
+  })
+  .openapi("Scope");
+
+export const DeclareChangeBody = z
+  .object({
+    taskId: z.string(),
+    agentId: z.string(),
+    repoName: z.string(),
+    branch: z.string().optional(),
+    intent: z.string().min(1),
+    scope: ScopeSchema,
+    ttlMs: z.number().int().optional(),
+  })
+  .openapi("DeclareChangeInput");
+
+export const ChangeIdParam = z.object({
+  id: z.string().openapi({ param: { name: "id", in: "path" } }),
+});
+
+export const ChangeSchema = z
+  .object({
+    id: z.string(),
+    taskId: z.string(),
+    agentId: z.string(),
+    repoName: z.string(),
+    branch: z.string(),
+    intent: z.string(),
+    scope: ScopeSchema,
+    status: z.string(),
+    headCommit: z.string().nullable().optional(),
+    createdAt: z.number(),
+  })
+  .openapi("Change");
+
+export const LeaseSchema = z
+  .object({
+    id: z.string(),
+    changeId: z.string(),
+    agentId: z.string(),
+    repoName: z.string(),
+    scope: ScopeSchema,
+    grantedAt: z.number(),
+    expiresAt: z.number(),
+  })
+  .openapi("Lease");
+
+const ChangeSummary = z.object({
+  id: z.string(),
+  status: z.string(),
+  scope: ScopeSchema,
+});
+
+export const DeclaredChangeSchema = z
+  .object({ change: ChangeSummary, lease: LeaseSchema })
+  .openapi("DeclaredChange");
+
+export const LeaseDeniedSchema = z
+  .object({
+    error: z.string(),
+    change: ChangeSummary,
+    holders: z.array(z.string()).optional(),
+    reason: z.string().optional(),
+    retryAfter: z.number().optional(),
+  })
+  .openapi("LeaseDenied");
+
+export const ChangeDetailSchema = z.object({ change: ChangeSchema }).openapi("ChangeDetail");
+
+export const ReleaseResultSchema = z
+  .object({ changeId: z.string(), released: z.boolean() })
+  .openapi("ReleaseResult");
+
+export const OverlapBody = z.object({ a: ScopeSchema, b: ScopeSchema }).openapi("OverlapInput");
+
+export const OverlapResultSchema = z.object({ overlap: z.boolean() }).openapi("OverlapResult");

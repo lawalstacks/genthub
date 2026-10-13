@@ -17,6 +17,7 @@ export function testEnv(): Env {
   return {
     DB: runtime.DB,
     ARTIFACTS: new FakeArtifacts() as unknown as Artifacts,
+    COORDINATOR: runtime.COORDINATOR,
     ADMIN_TOKEN: runtime.ADMIN_TOKEN,
     ENVIRONMENT: runtime.ENVIRONMENT,
   };

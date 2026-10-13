@@ -10,8 +10,14 @@
   // (@cloudflare/vitest-plugin). Mirrors wrangler.jsonc EXCEPT:
   //  - no `artifacts` binding (Miniflare does not emulate Artifacts; the
   //    test suite injects a fake ARTIFACTS binding via miniflare.bindings)
-  // D1 IS real here: Miniflare backs it with local SQLite and applies
-  // migrations/ on pool startup.
+  // D1 and Durable Objects ARE real here: Miniflare backs both with local
+  // SQLite. D1 applies migrations/ on pool startup; the coordinator DO applies
+  // its own schema on construction.
+  "durable_objects": {
+    "bindings": [{ "name": "COORDINATOR", "class_name": "RepoCoordinator" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["RepoCoordinator"] }],
+
   "d1_databases": [
     {
       "binding": "DB",

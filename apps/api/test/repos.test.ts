@@ -22,7 +22,7 @@ describe("repos — Artifacts repo lifecycle", () => {
       body: JSON.stringify({}),
     });
     expect(res.status).toBe(400);
-    expect((await res.json()) as { error: string }).toEqual({ error: "name required" });
+    expect(((await res.json()) as { error: string }).error).toBe("validation_error");
   });
 
   it("rejects invalid repo names", async () => {

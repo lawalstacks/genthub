@@ -73,8 +73,10 @@ describe("changes — intent declaration + scope validation", () => {
     expect(res.status).toBe(201);
     const body = (await res.json()) as {
       change: { id: string; status: string; scope: Scope };
+      lease: { id: string; changeId: string; expiresAt: number };
     };
-    expect(body.change.status).toBe("declared");
+    expect(body.change.status).toBe("leased");
+    expect(body.lease.changeId).toBe(body.change.id);
     // scope is canonicalized server-side (paths normalized + deduped)
     expect(body.change.scope).toEqual({
       paths: ["src/auth"],
@@ -88,7 +90,7 @@ describe("changes — intent declaration + scope validation", () => {
       body.change.id,
     );
     expect(rows).toHaveLength(1);
-    expect(rows[0].status).toBe("declared");
+    expect(rows[0].status).toBe("leased");
     expect(JSON.parse(rows[0].scope)).toEqual(body.change.scope);
   });
 

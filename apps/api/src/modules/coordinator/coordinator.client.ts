@@ -1,0 +1,35 @@
+import type {
+  CoordinatorEvent,
+  CoordinatorStats,
+  GrantOutcome,
+  RepoCoordinator,
+} from "./coordinator";
+import type { Intent, Lease } from "@genthub/contracts";
+
+/**
+ * Structural client interface for the per-repo coordinator Durable Object.
+ *
+ * We type the stub with an explicit interface (rather than the RPC-mapped
+ * `DurableObjectStub<RepoCoordinator>`) because the coordinator's event
+ * `detail` field is arbitrary JSON (`unknown`), which the RPC type mapper
+ * rejects as non-serializable and degrades to `never`.
+ */
+export interface CoordinatorClient {
+  grantIntent(intent: Intent, repoName: string): Promise<GrantOutcome>;
+  release(changeId: string): Promise<boolean>;
+  listActive(): Promise<Lease[]>;
+  leaseFor(changeId: string): Promise<Lease | null>;
+  stats(): Promise<CoordinatorStats>;
+  recentEvents(limit?: number): Promise<CoordinatorEvent[]>;
+}
+
+/**
+ * Resolve the per-repo coordinator stub.
+ *
+ * A Durable Object name is derived from the repo name, so every request about
+ * `repoName` lands on the same single-threaded authority — no locks needed.
+ */
+export function coordinatorFor(env: Env, repoName: string): CoordinatorClient {
+  const ns = env.COORDINATOR as unknown as DurableObjectNamespace<RepoCoordinator>;
+  return ns.get(ns.idFromName(repoName)) as unknown as CoordinatorClient;
+}

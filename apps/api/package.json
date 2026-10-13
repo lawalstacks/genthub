@@ -16,8 +16,11 @@
   "dependencies": {
     "@genthub/contracts": "workspace:*",
     "@genthub/core": "workspace:*",
+    "@hono/zod-openapi": "^1.6.3",
+    "@scalar/hono-api-reference": "^0.12.12",
     "drizzle-orm": "^0.45.2",
-    "hono": "^4.12.29"
+    "hono": "^4.12.29",
+    "zod": "^4.6.5"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20260712.1",

@@ -1,0 +1,134 @@
+import { createRoute } from "@hono/zod-openapi";
+import { requireAdmin } from "../../lib/auth";
+import { ErrorSchema, createRouter } from "../../lib/openapi";
+import { changesService } from "./changes.service";
+import {
+  ChangeDetailSchema,
+  ChangeIdParam,
+  DeclareChangeBody,
+  DeclaredChangeSchema,
+  LeaseDeniedSchema,
+  OverlapBody,
+  OverlapResultSchema,
+  ReleaseResultSchema,
+} from "./changes.validator";
+
+/**
+ * Change lifecycle over D1 + the per-repo coordinator.
+ * Declaring a change registers it AND attempts an atomic scoped lease; an
+ * overlapping agent is denied up front with the current holders.
+ */
+export const changesRouter = createRouter();
+
+const authResponses = {
+  401: { description: "Unauthorized", content: { "application/json": { schema: ErrorSchema } } },
+};
+
+// POST /v1/changes — declare an intent and attempt to lease it (atomic)
+const declareRoute = createRoute({
+  method: "post",
+  path: "/",
+  tags: ["changes"],
+  summary: "Declare an intent and attempt to lease it (atomic)",
+  middleware: [requireAdmin],
+  request: { body: { content: { "application/json": { schema: DeclareChangeBody } } } },
+  responses: {
+    201: {
+      description: "Lease granted",
+      content: { "application/json": { schema: DeclaredChangeSchema } },
+    },
+    409: {
+      description: "Lease denied — overlapping holder present",
+      content: { "application/json": { schema: LeaseDeniedSchema } },
+    },
+    400: { description: "Bad request", content: { "application/json": { schema: ErrorSchema } } },
+    404: { description: "Task not found", content: { "application/json": { schema: ErrorSchema } } },
+    ...authResponses,
+  },
+});
+
+changesRouter.openapi(declareRoute, async (c) => {
+  const body = c.req.valid("json");
+  const result = await changesService(c.env).declare(body);
+  if (!result.leased) {
+    return c.json(
+      {
+        error: "lease_denied",
+        change: result.change,
+        holders: result.holders,
+        reason: result.reason,
+        retryAfter: result.retryAfter,
+      },
+      409,
+    );
+  }
+  return c.json({ change: result.change, lease: result.lease }, 201);
+});
+
+// POST /v1/changes/{id}/release — voluntarily give the lease back
+const releaseRoute = createRoute({
+  method: "post",
+  path: "/{id}/release",
+  tags: ["changes"],
+  summary: "Release a change's lease",
+  middleware: [requireAdmin],
+  request: { params: ChangeIdParam },
+  responses: {
+    200: {
+      description: "Released",
+      content: { "application/json": { schema: ReleaseResultSchema } },
+    },
+    404: { description: "Not found", content: { "application/json": { schema: ErrorSchema } } },
+    ...authResponses,
+  },
+});
+
+changesRouter.openapi(releaseRoute, async (c) => {
+  const { id } = c.req.valid("param");
+  return c.json(await changesService(c.env).release(id), 200);
+});
+
+// POST /v1/changes/check-overlap — pure predicate exposed for tooling/agents
+const overlapRoute = createRoute({
+  method: "post",
+  path: "/check-overlap",
+  tags: ["changes"],
+  summary: "Check whether two scopes overlap (pure predicate)",
+  middleware: [requireAdmin],
+  request: { body: { content: { "application/json": { schema: OverlapBody } } } },
+  responses: {
+    200: {
+      description: "Overlap result",
+      content: { "application/json": { schema: OverlapResultSchema } },
+    },
+    ...authResponses,
+  },
+});
+
+changesRouter.openapi(overlapRoute, async (c) => {
+  const { a, b } = c.req.valid("json");
+  return c.json({ overlap: changesService(c.env).checkOverlap(a, b) }, 200);
+});
+
+// GET /v1/changes/{id} — change + scope
+const detailRoute = createRoute({
+  method: "get",
+  path: "/{id}",
+  tags: ["changes"],
+  summary: "Get a change and its scope",
+  middleware: [requireAdmin],
+  request: { params: ChangeIdParam },
+  responses: {
+    200: {
+      description: "Change",
+      content: { "application/json": { schema: ChangeDetailSchema } },
+    },
+    404: { description: "Not found", content: { "application/json": { schema: ErrorSchema } } },
+    ...authResponses,
+  },
+});
+
+changesRouter.openapi(detailRoute, async (c) => {
+  const { id } = c.req.valid("param");
+  return c.json(await changesService(c.env).detail(id), 200);
+});
