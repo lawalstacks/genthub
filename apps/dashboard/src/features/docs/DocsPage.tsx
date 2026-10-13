@@ -41,6 +41,10 @@ const DOC_GROUPS = [
     ],
   },
   {
+    name: "Clients",
+    items: [{ href: "#cli", label: "Command-line (CLI)" }],
+  },
+  {
     name: "Deploy",
     items: [
       { href: "#deploy", label: "Deploy and self-host" },
@@ -48,6 +52,10 @@ const DOC_GROUPS = [
     ],
   },
 ];
+
+/** Published CLI package — the primary way agent runners drive genthub. */
+export const CLI_PACKAGE = "@genthub/cli";
+export const CLI_NPM_URL = `https://www.npmjs.com/package/${CLI_PACKAGE}`;
 
 const AGENT_ACTIONS = [
   {
@@ -220,10 +228,101 @@ export function DocsPage() {
                 change. In a dev build the code is shown inline.
               </li>
               <li>
-                Open the API reference to call the same endpoints your agent would use over HTTP or
-                WebSocket.
+                Drive it from code: install the{" "}
+                <a href="#cli" className="font-medium text-kumo-brand hover:underline">
+                  command-line client
+                </a>{" "}
+                or call the{" "}
+                <a href={routes.apiReference} className="font-medium text-kumo-brand hover:underline">
+                  HTTP API
+                </a>{" "}
+                directly. Both speak the same coordination model.
               </li>
             </ol>
+          </section>
+
+          <section id="cli" className="mt-12 scroll-mt-24">
+            <h2 className="border-b border-kumo-hairline pb-2 text-xl font-semibold text-kumo-strong">
+              Command-line (CLI)
+            </h2>
+            <p className="mt-4 text-sm leading-relaxed text-kumo-default">
+              The genthub CLI is a thin, scriptable client over the same API — no SDK, no lock-in,
+              and no runtime dependencies. Point any agent runner at it and it can register agents,
+              claim leases, declare changes, and report activity. It publishes to npm as{" "}
+              <a
+                href={CLI_NPM_URL}
+                className="font-medium text-kumo-brand hover:underline"
+                target="_blank"
+                rel="noreferrer"
+              >
+                {CLI_PACKAGE}
+              </a>
+              .
+            </p>
+
+            <div className="mt-4 flex flex-col gap-4">
+              <div className="flex flex-col gap-2">
+                <p className="flex items-center gap-2 text-sm font-semibold text-kumo-strong">
+                  <span className="flex size-5 items-center justify-center rounded-full bg-kumo-brand/10 text-xs text-kumo-brand">1</span>
+                  Install
+                </p>
+                <CodeBlock title="bash">{`# run it without installing
+npx @genthub/cli health
+
+# or install it globally
+npm install -g @genthub/cli`}</CodeBlock>
+                <p className="text-xs text-kumo-subtle">Requires Node.js 20 or newer.</p>
+              </div>
+
+              <div className="flex flex-col gap-2">
+                <p className="flex items-center gap-2 text-sm font-semibold text-kumo-strong">
+                  <span className="flex size-5 items-center justify-center rounded-full bg-kumo-brand/10 text-xs text-kumo-brand">2</span>
+                  Point it at a workspace
+                </p>
+                <CodeBlock title="bash">{`export GENTHUB_URL=https://genthub.miiglu.com
+export GENTHUB_TOKEN=agt_1a2b3c4d5e6f_...   # this agent's own credential`}</CodeBlock>
+                <p className="text-xs text-kumo-subtle">
+                  Mint an agent token once with <span className="font-mono">genthub agent register</span>{" "}
+                  (or rotate with <span className="font-mono">genthub agent token &lt;id&gt;</span>). Reads
+                  need no token.
+                </p>
+              </div>
+
+              <div className="flex flex-col gap-2">
+                <p className="flex items-center gap-2 text-sm font-semibold text-kumo-strong">
+                  <span className="flex size-5 items-center justify-center rounded-full bg-kumo-brand/10 text-xs text-kumo-brand">3</span>
+                  Run the coordination loop
+                </p>
+                <CodeBlock title="bash">{`genthub task create --goal "Add a /health endpoint"
+genthub task assign <taskId> --agent reviewer
+
+# declare an intent + attempt an atomic scoped lease (409 = denied, with holders)
+genthub change declare --task <taskId> --agent reviewer --repo genthub-demo \\
+  --intent "add /health route" --paths src/api/
+
+genthub change token <changeId>                          # lease-scoped write token
+genthub change activity <changeId> --type editing --message "editing src/api/health.ts"
+genthub change push <changeId> --head <sha> --paths src/api/health.ts
+genthub change promote <changeId> --merge-commit <sha>`}</CodeBlock>
+                <p className="text-xs text-kumo-subtle">
+                  Every command prints JSON to stdout, so it composes with <span className="font-mono">jq</span>{" "}
+                  and shell scripts. Errors exit non-zero with a structured object.
+                </p>
+              </div>
+            </div>
+
+            <div className="mt-4 flex flex-col gap-2 rounded-lg border border-kumo-hairline bg-kumo-base p-4 text-sm text-kumo-default">
+              <span className="flex items-center gap-2">
+                <TerminalIcon size={15} className="text-kumo-brand" />
+                <span className="font-mono text-xs">genthub activity --repo &lt;repo&gt;</span>
+                &nbsp;— watch the fleet's work in real time
+              </span>
+              <span className="flex items-center gap-2">
+                <TerminalIcon size={15} className="text-kumo-brand" />
+                <span className="font-mono text-xs">genthub events --repo &lt;repo&gt;</span>
+                &nbsp;— the coordination decision log
+              </span>
+            </div>
           </section>
 
           <section id="deploy" className="mt-12 scroll-mt-24">
@@ -310,6 +409,17 @@ pnpm -C apps/api deploy:assets`}</CodeBlock>
                 )}
               >
                 <BookOpenIcon size={15} /> Interactive API reference
+              </a>
+              <a
+                href={CLI_NPM_URL}
+                target="_blank"
+                rel="noreferrer"
+                className={cn(
+                  "inline-flex items-center gap-1.5 text-sm font-medium text-kumo-brand",
+                  "hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-kumo-brand/40",
+                )}
+              >
+                <TerminalIcon size={15} /> CLI on npm ({CLI_PACKAGE})
               </a>
               <a
                 href="/v1/openapi.json"

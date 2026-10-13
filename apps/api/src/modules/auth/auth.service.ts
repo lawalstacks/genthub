@@ -33,7 +33,7 @@ function generateCode(): string {
 function githubRedirectUri(env: Env): string {
   return (
     env.GITHUB_REDIRECT_URI ??
-    "https://genthub.lawalqozim.workers.dev/v1/auth/github/callback"
+    "https://genthub.miiglu.com/v1/auth/github/callback"
   );
 }
 

@@ -17,7 +17,7 @@
  * Usage:
  *   ADMIN_TOKEN=<token> BASE_URL=http://127.0.0.1:8787/v1 node scripts/demo-fleet.mjs
  *   # against prod:
- *   ADMIN_TOKEN=<token> BASE_URL=https://genthub.lawalqozim.workers.dev/v1 node scripts/demo-fleet.mjs
+ *   ADMIN_TOKEN=<token> BASE_URL=https://genthub.miiglu.com/v1 node scripts/demo-fleet.mjs
  */
 
 const BASE_URL = (process.env.BASE_URL ?? "http://127.0.0.1:8787/v1").replace(/\/$/, "");
