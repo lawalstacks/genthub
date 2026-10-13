@@ -51,3 +51,13 @@ kbd,
   letter-spacing: normal;
   font-feature-settings: normal;
 }
+
+/*
+ * Kumo's sidebar ScrollArea paints a top/bottom fade mask, which makes the nav
+ * look clipped under the header. Drop it so scrolled items stay fully readable
+ * at the edges — the border on Sidebar.Header is enough of a boundary.
+ */
+[data-sidebar="viewport"] {
+  mask-image: none !important;
+  -webkit-mask-image: none !important;
+}

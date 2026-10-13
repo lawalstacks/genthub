@@ -50,11 +50,13 @@ leasesRouter.openapi(eventsRoute, async (c) => {
   return c.json(await leasesService(c.env).events(repo, limit ?? 50), 200);
 });
 
-// GET /v1/leases/stream?repo=<name>&since=<seq> — live events (SSE, public).
+// GET /v1/leases/stream?repo=<name>&since=<seq> — the live event feed (public).
 //
-// Not part of the OpenAPI document (EventSource can't be described by it), but
-// it is the push channel that replaces polling on the dashboard. Events flow
-// from the repo's RepoCoordinator Durable Object straight to the browser.
+// Transport-negotiated: the coordinator Durable Object answers a
+// `Upgrade: websocket` request with a hibernatable WebSocket, and anything else
+// with Server-Sent Events. Either way the dashboard is pushed to (never polls);
+// WebSockets are preferred because the object can hibernate while they're open.
+// Not part of the OpenAPI document (EventSource/WS can't be described by it).
 leasesRouter.get("/stream", async (c) => {
   const repo = c.req.query("repo");
   if (!repo) return c.json({ error: "repo query parameter is required" }, 400);
