@@ -189,6 +189,20 @@ export class FakeArtifacts {
     return repo;
   }
 
+  async import(params: {
+    source: { url: string; branch?: string; depth?: number };
+    target: { name: string; opts?: { description?: string; readOnly?: boolean } };
+  }): Promise<{ name: string; remote: string; defaultBranch: string; token: string }> {
+    const name = params.target.name;
+    this.repos.set(name, new FakeRepo(name));
+    return {
+      name,
+      remote: `https://git.example.com/${name}.git`,
+      defaultBranch: "main",
+      token: `tok-${name}`,
+    };
+  }
+
   async delete(name: string): Promise<boolean> {
     return this.repos.delete(name);
   }

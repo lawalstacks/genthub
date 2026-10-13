@@ -7,6 +7,7 @@ import {
   FolderIcon,
   GitBranchIcon,
   GitCommitIcon,
+  GitForkIcon,
   MagnifyingGlassIcon,
 } from "@phosphor-icons/react";
 import { routes } from "../../components/layout/nav";
@@ -25,6 +26,7 @@ import { SectionCard } from "../../components/ui/SectionCard";
 import { AsyncBoundary } from "../../components/ui/AsyncBoundary";
 import { SkeletonLine, SkeletonTable } from "../../components/ui/Skeleton";
 import { CommitDialog } from "./CommitDialog";
+import { ClonePanel } from "./ClonePanel";
 
 /** Human-readable byte size for the blob header. */
 function formatBytes(n: number): string {
@@ -72,6 +74,9 @@ export function RepoDetailPage() {
 
   // Which commit's diff dialog is open (null = closed).
   const [commitHash, setCommitHash] = useState<string | null>(null);
+
+  // Clone/push hand-off dialog.
+  const [cloneOpen, setCloneOpen] = useState(false);
 
   // Repo-wide file finder. The recursive listing is only fetched once the user
   // starts typing, so browsing a directory never pays for the whole tree.
@@ -196,6 +201,9 @@ export function RepoDetailPage() {
                 onValueChange={(v) => v && selectBranch(String(v))}
                 placeholder="Select a branch"
               />
+              <Button variant="secondary" icon={GitForkIcon} onClick={() => setCloneOpen(true)}>
+                Clone
+              </Button>
               {ref ? (
                 <>
                   {pinnedCommit ? <Badge variant="warning">at {shortId(ref)}</Badge> : null}
@@ -514,6 +522,20 @@ export function RepoDetailPage() {
           if (!next) setCommitHash(null);
         }}
         onSelectFile={openChangedFile}
+      />
+
+      <ClonePanel
+        open={cloneOpen}
+        onOpenChange={setCloneOpen}
+        repo={
+          repo.data
+            ? {
+                name: repo.data.name,
+                remote: repo.data.remote,
+                defaultBranch,
+              }
+            : null
+        }
       />
     </>
   );

@@ -242,6 +242,30 @@ export function reposRepository(env: Env) {
       };
     },
 
+    /**
+     * Import a public git remote (e.g. GitHub) as a new Artifacts repo. The
+     * binding is public-HTTPS only — there is no credential parameter, so a
+     * private remote surfaces as REMOTE_AUTH_REQUIRED.
+     */
+    async importRepo(
+      source: { url: string; branch?: string; depth?: number },
+      target: { name: string; description?: string; readOnly?: boolean },
+    ): Promise<MintedRepo> {
+      const imported = await env.ARTIFACTS.import({
+        source: { url: source.url, branch: source.branch, depth: source.depth },
+        target: {
+          name: target.name,
+          opts: { description: target.description, readOnly: target.readOnly ?? false },
+        },
+      });
+      return {
+        name: imported.name,
+        remote: imported.remote,
+        defaultBranch: imported.defaultBranch ?? "main",
+        token: imported.token,
+      };
+    },
+
     async fork(
       source: string,
       target: string,

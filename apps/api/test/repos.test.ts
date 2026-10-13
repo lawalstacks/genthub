@@ -156,6 +156,57 @@ describe("repos — Artifacts repo lifecycle", () => {
     });
     expect(again.status).toBe(404);
   });
+
+  it("requires auth to import a repo", async () => {
+    const res = await request("/v1/repos/import", {
+      method: "POST",
+      body: JSON.stringify({ url: "https://github.com/owner/repo.git", name: "imported" }),
+    });
+    expect(res.status).toBe(401);
+  });
+
+  it("imports a public remote and lists it", async () => {
+    const res = await request("/v1/repos/import", {
+      method: "POST",
+      headers: adminHeaders(),
+      body: JSON.stringify({
+        url: "https://github.com/owner/repo.git",
+        name: "imported",
+        branch: "main",
+      }),
+    });
+    expect(res.status).toBe(201);
+    const body = (await res.json()) as { name: string; remote: string; token: string };
+    expect(body.name).toBe("imported");
+    expect(body.token).toBe("tok-imported");
+
+    const list = await request("/v1/repos");
+    const { repos } = (await list.json()) as { repos: Array<{ name: string }> };
+    expect(repos.some((r) => r.name === "imported")).toBe(true);
+  });
+
+  it("maps a private remote to a clear 400", async () => {
+    const artifacts = env.ARTIFACTS as unknown as {
+      import: () => Promise<unknown>;
+    };
+    const original = artifacts.import;
+    artifacts.import = async () => {
+      const e = new Error("authentication required") as Error & { code: string };
+      e.code = "REMOTE_AUTH_REQUIRED";
+      throw e;
+    };
+    try {
+      const res = await request("/v1/repos/import", {
+        method: "POST",
+        headers: adminHeaders(),
+        body: JSON.stringify({ url: "https://github.com/owner/private.git", name: "nope" }),
+      });
+      expect(res.status).toBe(400);
+      expect(((await res.json()) as { code: string }).code).toBe("remote_auth_required");
+    } finally {
+      artifacts.import = original;
+    }
+  });
 });
 
 describe("D1 persistence", () => {

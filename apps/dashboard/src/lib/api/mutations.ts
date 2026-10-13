@@ -41,6 +41,21 @@ export function useCreateRepo() {
   });
 }
 
+/** Import a public git remote (e.g. GitHub) into a new repo. */
+export function useImportRepo() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: {
+      url: string;
+      name: string;
+      branch?: string;
+      depth?: number;
+      description?: string;
+    }) => apiFetch<MintedRepo>("/repos/import", { method: "POST", body: JSON.stringify(input) }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.repos }),
+  });
+}
+
 export function useRegisterAgent() {
   const qc = useQueryClient();
   return useMutation({

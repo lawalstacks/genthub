@@ -9,6 +9,7 @@ import {
   EntriesQuery,
   ForkRepoBody,
   HistoryQuery,
+  ImportRepoBody,
   ListReposQuery,
   MintTokenBody,
   MintedRepoSchema,
@@ -79,6 +80,39 @@ reposRouter.openapi(createRoute_, async (c) => {
   const actor = c.get("actor");
   const repo = await reposService(c.env).create(body, createdByOf(actor));
   return c.json(repo, 201);
+});
+
+// POST /v1/repos/import — import a public git remote (e.g. GitHub)
+const importRoute = createRoute({
+  method: "post",
+  path: "/import",
+  tags: ["repos"],
+  summary: "Import a repository from a public git remote",
+  description:
+    "Imports a public HTTPS git remote (e.g. a public GitHub repo) into a new Artifacts repo. Private remotes are not supported by the binding (no credentials) and return `remote_auth_required`; mirror those manually.",
+  middleware: [requireActor],
+  request: {
+    body: { content: { "application/json": { schema: ImportRepoBody } } },
+  },
+  responses: {
+    201: {
+      description: "Imported",
+      content: { "application/json": { schema: MintedRepoSchema } },
+    },
+    400: { description: "Bad request", content: { "application/json": { schema: ErrorSchema } } },
+    401: { description: "Unauthorized", content: { "application/json": { schema: ErrorSchema } } },
+    409: { description: "Name taken", content: { "application/json": { schema: ErrorSchema } } },
+    502: {
+      description: "Remote unreachable",
+      content: { "application/json": { schema: ErrorSchema } },
+    },
+  },
+});
+
+reposRouter.openapi(importRoute, async (c) => {
+  const body = c.req.valid("json");
+  const actor = c.get("actor");
+  return c.json(await reposService(c.env).importRepo(body, createdByOf(actor)), 201);
 });
 
 // DELETE /v1/repos/{name} — permanently delete a repo (owner or admin)

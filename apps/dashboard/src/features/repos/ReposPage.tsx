@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Badge, Banner, Button, Table, Text } from "@cloudflare/kumo";
-import { PlusIcon, StackIcon } from "@phosphor-icons/react";
+import { DownloadSimpleIcon, PlusIcon, StackIcon } from "@phosphor-icons/react";
 import { Link } from "react-router-dom";
 import { useRepos } from "../../lib/api/queries";
 import { useSession } from "../../lib/session";
@@ -13,11 +13,13 @@ import { AsyncBoundary } from "../../components/ui/AsyncBoundary";
 import { TablePagination } from "../../components/ui/TablePagination";
 import { SkeletonTable } from "../../components/ui/Skeleton";
 import { CreateRepoDialog } from "./CreateRepoDialog";
+import { ImportRepoDialog } from "./ImportRepoDialog";
 
 export function ReposPage() {
   const repos = useRepos();
   const { user } = useSession();
   const [createOpen, setCreateOpen] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
   const list = repos.data ?? [];
   const pages = usePaged(list);
 
@@ -27,9 +29,19 @@ export function ReposPage() {
         title="Repositories"
         description="Every repo the fleet coordinates around."
         actions={
-          <Button size="sm" icon={PlusIcon} onClick={() => setCreateOpen(true)}>
-            New repository
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              size="sm"
+              variant="secondary"
+              icon={DownloadSimpleIcon}
+              onClick={() => setImportOpen(true)}
+            >
+              Import
+            </Button>
+            <Button size="sm" icon={PlusIcon} onClick={() => setCreateOpen(true)}>
+              New repository
+            </Button>
+          </div>
         }
       />
 
@@ -114,6 +126,7 @@ export function ReposPage() {
       </SectionCard>
 
       <CreateRepoDialog open={createOpen} onOpenChange={setCreateOpen} />
+      <ImportRepoDialog open={importOpen} onOpenChange={setImportOpen} />
     </>
   );
 }

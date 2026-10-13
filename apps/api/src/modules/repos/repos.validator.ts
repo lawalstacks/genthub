@@ -76,6 +76,20 @@ export const CreateRepoBody = z
   })
   .openapi("CreateRepoInput");
 
+export const ImportRepoBody = z
+  .object({
+    url: z
+      .string()
+      .min(1)
+      .openapi({ example: "https://github.com/owner/repo.git" })
+      .describe("Public HTTPS git remote to import"),
+    name: RepoName.openapi({ example: "repo" }),
+    branch: z.string().optional().openapi({ example: "main" }),
+    depth: z.number().int().positive().max(100).optional(),
+    description: z.string().optional(),
+  })
+  .openapi("ImportRepoInput");
+
 export const ForkRepoBody = z
   .object({
     name: RepoName.openapi({ example: "checkout-service-agent-1" }),

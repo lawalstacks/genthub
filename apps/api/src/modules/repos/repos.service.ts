@@ -18,6 +18,29 @@ function isBinaryMime(mime: string): boolean {
   return !TEXT_LIKE_MIME.test(mime);
 }
 
+/** Translate an Artifacts import failure into a typed, actionable AppError. */
+function importError(e: unknown): AppError {
+  const code = (e as { code?: string }).code ?? "";
+  switch (code) {
+    case "REMOTE_AUTH_REQUIRED":
+      return new AppError(
+        400,
+        "That remote is private. Import a public HTTPS repo, or mirror it into the Artifacts remote yourself.",
+        "remote_auth_required",
+      );
+    case "ALREADY_EXISTS":
+      return AppError.conflict("a repo with that name already exists", "already_exists");
+    case "INVALID_URL":
+      return AppError.badRequest("That URL does not point to a git repository.", "invalid_url");
+    case "NOT_FOUND":
+      return AppError.notFound("remote repository not found");
+    case "UPSTREAM_UNAVAILABLE":
+      return new AppError(502, "the remote could not be reached", "upstream_unavailable");
+    default:
+      return AppError.badRequest((e as Error).message ?? "import failed", "repo_import_failed");
+  }
+}
+
 /**
  * Repos service — business rules atop the Artifacts repository.
  * Names are already validated by the route's Zod schema; here we translate
@@ -77,6 +100,37 @@ export function reposService(env: Env) {
         /* ownership mirror is best-effort */
       }
       return { repo: repoName, deleted: true };
+    },
+
+    /**
+     * Import a public git remote (e.g. GitHub) as a new repo. Public-HTTPS only:
+     * the Artifacts binding has no credential parameter, so a private remote is
+     * reported as `remote_auth_required` rather than silently failing.
+     */
+    async importRepo(
+      input: {
+        url: string;
+        name: string;
+        branch?: string;
+        depth?: number;
+        description?: string;
+      },
+      createdBy?: string,
+    ): Promise<MintedRepo> {
+      try {
+        const minted = await repo.importRepo(
+          { url: input.url, branch: input.branch, depth: input.depth },
+          { name: input.name, description: input.description },
+        );
+        try {
+          await repo.recordRepository(input.name, createdBy);
+        } catch {
+          /* ownership mirror is best-effort */
+        }
+        return minted;
+      } catch (e) {
+        throw importError(e);
+      }
     },
 
     async fork(
