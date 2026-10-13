@@ -12,6 +12,7 @@ import {
   Table,
   Text,
 } from "@cloudflare/kumo";
+import { DialogHeader } from "../../components/ui/DialogHeader";
 import { PlusIcon } from "@phosphor-icons/react";
 import { useRepo } from "../../lib/repo-context";
 import { useChanges } from "../../lib/api/queries";
@@ -78,6 +79,7 @@ export function ChangesPage() {
               label="Status"
               hideLabel
               size="sm"
+              className="w-full min-w-0"
               items={STATUS_OPTIONS}
               value={status}
               onValueChange={(v) => setStatus(String(v ?? "all"))}
@@ -194,13 +196,15 @@ function ChangeDetail({ change }: { change: Change }) {
 
   return (
     <>
-      <Dialog.Title>{change.intent}</Dialog.Title>
-      <Dialog.Description>
-        <span className="block">
-          Change <Code code={shortId(change.id)} /> · {change.repoName} · branch{" "}
-          <Code code={change.branch} />
-        </span>
-      </Dialog.Description>
+      <DialogHeader
+        title={change.intent}
+        description={
+          <span className="block">
+            Change <Code code={shortId(change.id)} /> · {change.repoName} · branch{" "}
+            <Code code={change.branch} />
+          </span>
+        }
+      />
 
       <div className="mt-4 space-y-4">
         <Collapsible.Root defaultOpen>

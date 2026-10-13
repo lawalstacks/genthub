@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Banner, Button, Dialog, Field, Input, Select, Text } from "@cloudflare/kumo";
+import { DialogHeader } from "../../components/ui/DialogHeader";
 import { UsersThreeIcon } from "@phosphor-icons/react";
 import { useRegisterAgent } from "../../lib/api/mutations";
 import { useSession } from "../../lib/session";
@@ -53,10 +54,10 @@ export function RegisterAgentDialog({ open, onOpenChange }: Props) {
       }}
     >
       <Dialog className="p-6">
-        <Dialog.Title>Register agent</Dialog.Title>
-        <Dialog.Description>
-          Gives an actor an identity the coordinator can grant leases to.
-        </Dialog.Description>
+        <DialogHeader
+          title="Register agent"
+          description="Gives an actor an identity the coordinator can grant leases to."
+        />
 
         {!user ? (
           <div className="mt-4">
@@ -92,6 +93,7 @@ export function RegisterAgentDialog({ open, onOpenChange }: Props) {
             <Field label="Trust tier" description="Higher tiers may hold broader leases.">
               <Select
                 hideLabel
+                className="w-full min-w-0"
                 items={TIERS}
                 value={tier}
                 onValueChange={(v) => setTier(String(v ?? "0"))}

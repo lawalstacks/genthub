@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Banner, Button, ClipboardText, Dialog, Field, Input, Text, Textarea } from "@cloudflare/kumo";
+import { DialogHeader } from "../../components/ui/DialogHeader";
 import { GithubLogoIcon } from "@phosphor-icons/react";
 import { useImportRepo } from "../../lib/api/mutations";
 import { useSession } from "../../lib/session";
@@ -75,11 +76,10 @@ export function ImportRepoDialog({ open, onOpenChange }: Props) {
       }}
     >
       <Dialog className="p-6">
-        <Dialog.Title>Import from a git remote</Dialog.Title>
-        <Dialog.Description>
-          Imports a public HTTPS repository (e.g. GitHub) into the workspace and returns a
-          one-time write token.
-        </Dialog.Description>
+        <DialogHeader
+          title="Import from a git remote"
+          description="Imports a public HTTPS repository (e.g. GitHub) into the workspace and returns a one-time write token."
+        />
 
         {!user ? (
           <div className="mt-4">

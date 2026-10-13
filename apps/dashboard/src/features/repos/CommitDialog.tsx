@@ -1,4 +1,5 @@
 import { Badge, Button, Dialog, Text } from "@cloudflare/kumo";
+import { DialogHeader } from "../../components/ui/DialogHeader";
 import { FileIcon, GitCommitIcon } from "@phosphor-icons/react";
 import type { BadgeVariant } from "@cloudflare/kumo";
 import { useRepoCommit } from "../../lib/api/queries";
@@ -40,10 +41,10 @@ export function CommitDialog({ repo, hash, open, onOpenChange, onSelectFile }: P
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog size="lg" className="p-6">
-        <Dialog.Title>Commit</Dialog.Title>
-        <Dialog.Description>
-          {data ? data.commit.message : "The files this commit changed."}
-        </Dialog.Description>
+        <DialogHeader
+          title="Commit"
+          description={data ? data.commit.message : "The files this commit changed."}
+        />
 
         {data ? (
           <div className="mt-4 space-y-4">

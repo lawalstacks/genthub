@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Banner, Button, Dialog, Field, Input, Select, Text, Textarea } from "@cloudflare/kumo";
+import { DialogHeader } from "../../components/ui/DialogHeader";
 import { GitPullRequestIcon } from "@phosphor-icons/react";
 import { useDeclareChange } from "../../lib/api/mutations";
 import { useAgents, useRepos, useTasks } from "../../lib/api/queries";
@@ -100,11 +101,10 @@ export function DeclareChangeDialog({ open, onOpenChange }: Props) {
       }}
     >
       <Dialog size="lg" className="p-6">
-        <Dialog.Title>Declare change</Dialog.Title>
-        <Dialog.Description>
-          Claims a scoped lease on the repo. Overlapping exclusive scopes are denied before any
-          code is written.
-        </Dialog.Description>
+        <DialogHeader
+          title="Declare change"
+          description="Claims a scoped lease on the repo. Overlapping exclusive scopes are denied before any code is written."
+        />
 
         {!user ? (
           <div className="mt-4">
@@ -132,28 +132,35 @@ export function DeclareChangeDialog({ open, onOpenChange }: Props) {
             <Field label="Repository" required>
               <Select
                 hideLabel
+                className="w-full min-w-0"
                 items={repoOptions}
                 value={repoName}
                 onValueChange={(v) => setRepoName(String(v ?? ""))}
               />
             </Field>
             <div className="grid gap-3 sm:grid-cols-2">
-              <Field label="Agent" required>
-                <Select
-                  hideLabel
-                  items={agentOptions}
-                  value={agentId}
-                  onValueChange={(v) => setAgentId(String(v ?? ""))}
-                />
-              </Field>
-              <Field label="Task" required>
-                <Select
-                  hideLabel
-                  items={taskOptions}
-                  value={taskId}
-                  onValueChange={(v) => setTaskId(String(v ?? ""))}
-                />
-              </Field>
+              <div className="min-w-0">
+                <Field label="Agent" required>
+                  <Select
+                    hideLabel
+                    className="w-full min-w-0"
+                    items={agentOptions}
+                    value={agentId}
+                    onValueChange={(v) => setAgentId(String(v ?? ""))}
+                  />
+                </Field>
+              </div>
+              <div className="min-w-0">
+                <Field label="Task" required>
+                  <Select
+                    hideLabel
+                    className="w-full min-w-0"
+                    items={taskOptions}
+                    value={taskId}
+                    onValueChange={(v) => setTaskId(String(v ?? ""))}
+                  />
+                </Field>
+              </div>
             </div>
             <Field label="Intent" required>
               <Textarea
@@ -180,6 +187,7 @@ export function DeclareChangeDialog({ open, onOpenChange }: Props) {
             <Field label="Mode">
               <Select
                 hideLabel
+                className="w-full min-w-0"
                 items={MODES}
                 value={mode}
                 onValueChange={(v) => setMode((String(v ?? "exclusive") as Scope["mode"]))}

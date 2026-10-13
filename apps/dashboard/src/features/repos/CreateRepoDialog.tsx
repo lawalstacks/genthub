@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Banner, Button, ClipboardText, Dialog, Field, Input, Text, Textarea } from "@cloudflare/kumo";
+import { DialogHeader } from "../../components/ui/DialogHeader";
 import { StackIcon } from "@phosphor-icons/react";
 import { useCreateRepo } from "../../lib/api/mutations";
 import { useSession } from "../../lib/session";
@@ -59,10 +60,10 @@ export function CreateRepoDialog({ open, onOpenChange }: Props) {
       }}
     >
       <Dialog className="p-6">
-        <Dialog.Title>New repository</Dialog.Title>
-        <Dialog.Description>
-          Creates a repo in the shared workspace and returns a one-time write token.
-        </Dialog.Description>
+        <DialogHeader
+          title="New repository"
+          description="Creates a repo in the shared workspace and returns a one-time write token."
+        />
 
         {!user ? (
           <div className="mt-4">

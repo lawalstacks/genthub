@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Banner, Button, Dialog, Field, Select, Text, Textarea } from "@cloudflare/kumo";
+import { DialogHeader } from "../../components/ui/DialogHeader";
 import { ClipboardTextIcon } from "@phosphor-icons/react";
 import { useCreateTask } from "../../lib/api/mutations";
 import { useRepos } from "../../lib/api/queries";
@@ -56,10 +57,10 @@ export function CreateTaskDialog({ open, onOpenChange }: Props) {
       }}
     >
       <Dialog className="p-6">
-        <Dialog.Title>New task</Dialog.Title>
-        <Dialog.Description>
-          A goal the fleet can declare changes against.
-        </Dialog.Description>
+        <DialogHeader
+          title="New task"
+          description="A goal the fleet can declare changes against."
+        />
 
         {!user ? (
           <div className="mt-4">
@@ -93,6 +94,7 @@ export function CreateTaskDialog({ open, onOpenChange }: Props) {
             <Field label="Baseline repo" description="What the fleet works against, if any.">
               <Select
                 hideLabel
+                className="w-full min-w-0"
                 items={repoOptions}
                 value={baselineRepo}
                 onValueChange={(v) => setBaselineRepo(String(v ?? ""))}

@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Banner, Button, ClipboardText, Dialog, Field, Select, Text } from "@cloudflare/kumo";
+import { DialogHeader } from "../../components/ui/DialogHeader";
 import { GitForkIcon } from "@phosphor-icons/react";
 import { useMintRepoToken } from "../../lib/api/mutations";
 import { useSession } from "../../lib/session";
@@ -73,10 +74,10 @@ export function ClonePanel({ open, onOpenChange, repo }: Props) {
       }}
     >
       <Dialog className="p-6">
-        <Dialog.Title>Clone &amp; push</Dialog.Title>
-        <Dialog.Description>
-          Mint a short-lived token, then use ordinary <span className="font-mono">git</span>.
-        </Dialog.Description>
+        <DialogHeader
+          title="Clone & push"
+          description="Mint a short-lived token, then use ordinary git."
+        />
 
         {!user ? (
           <div className="mt-4">
@@ -93,6 +94,7 @@ export function ClonePanel({ open, onOpenChange, repo }: Props) {
                 <Field label="Access">
                   <Select
                     aria-label="Token scope"
+                    className="w-full min-w-0"
                     items={[
                       { label: "Read — clone & fetch", value: "read" },
                       { label: "Write — push branches", value: "write" },
