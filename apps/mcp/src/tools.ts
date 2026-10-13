@@ -1,0 +1,359 @@
+import { McpServer } from "@modelcontextprotocol/server";
+import { z } from "zod";
+import { GenthubApiError, type ApiClient } from "./client";
+
+/**
+ * The genthub coordination surface, expressed as MCP tools.
+ *
+ * Grouped as an agent actually works:
+ *   discover → claim a task → declare intent (scoped lease) → work (activity)
+ *   → mint the lease token → push (verified) → promote.
+ *
+ * Read tools are public; write tools require the caller's token and fail with a
+ * structured `lease_denied` (including the current holders) when another agent
+ * holds overlapping scope — which is the whole point.
+ */
+
+type ToolResult = { content: Array<{ type: "text"; text: string }>; isError?: boolean };
+
+function json(value: unknown): ToolResult {
+  return { content: [{ type: "text", text: JSON.stringify(value, null, 2) }] };
+}
+
+async function guard(fn: () => Promise<unknown>): Promise<ToolResult> {
+  try {
+    return json(await fn());
+  } catch (e) {
+    if (e instanceof GenthubApiError) {
+      return {
+        content: [
+          {
+            type: "text",
+            text: JSON.stringify(
+              { error: e.message, code: e.code, status: e.status, details: e.body },
+              null,
+              2,
+            ),
+          },
+        ],
+        isError: true,
+      };
+    }
+    return {
+      content: [{ type: "text", text: `Unexpected error: ${e instanceof Error ? e.message : String(e)}` }],
+      isError: true,
+    };
+  }
+}
+
+function requireToken(api: ApiClient): ToolResult | null {
+  if (api.hasToken) return null;
+  return {
+    content: [
+      {
+        type: "text",
+        text: "This tool needs a genthub token. Send it as `Authorization: Bearer <token>` (or `?token=`) — either an admin token or an agent token (`agt_…`).",
+      },
+    ],
+    isError: true,
+  };
+}
+
+const id = (s: string) => encodeURIComponent(s);
+const qs = (params: Record<string, string | number | undefined>) => {
+  const q = new URLSearchParams();
+  for (const [k, v] of Object.entries(params)) if (v !== undefined && v !== "") q.set(k, String(v));
+  const s = q.toString();
+  return s ? `?${s}` : "";
+};
+
+export function registerTools(server: McpServer, api: ApiClient): void {
+  // ── Discover ──────────────────────────────────────────────────────────────
+  server.registerTool(
+    "genthub_health",
+    {
+      description: "Check that the genthub API is reachable.",
+      inputSchema: {},
+    },
+    () => guard(() => api.request("GET", "/v1/health")),
+  );
+
+  server.registerTool(
+    "genthub_list_repos",
+    { description: "List repositories in the shared workspace.", inputSchema: {} },
+    () => guard(() => api.request("GET", "/v1/repos")),
+  );
+
+  server.registerTool(
+    "genthub_create_repo",
+    {
+      description: "Create (or return an existing) repository.",
+      inputSchema: { name: z.string(), description: z.string().optional() },
+    },
+    ({ name, description }) => {
+      const miss = requireToken(api);
+      if (miss) return miss;
+      return guard(() => api.request("POST", "/v1/repos", { name, description }));
+    },
+  );
+
+  server.registerTool(
+    "genthub_list_agents",
+    {
+      description: "List registered agents (identity + trust tier).",
+      inputSchema: { limit: z.number().optional() },
+    },
+    ({ limit }) => guard(() => api.request("GET", `/v1/agents${qs({ limit })}`)),
+  );
+
+  server.registerTool(
+    "genthub_register_agent",
+    {
+      description:
+        "Register an agent identity. The first registration returns a one-time token; re-registering does not rotate it (use genthub_agent_token to rotate).",
+      inputSchema: {
+        id: z.string(),
+        name: z.string(),
+        trustTier: z.number().min(0).max(3).optional(),
+      },
+    },
+    ({ id: agentId, name, trustTier }) => {
+      const miss = requireToken(api);
+      if (miss) return miss;
+      return guard(() => api.request("POST", "/v1/agents", { id: agentId, name, trustTier }));
+    },
+  );
+
+  server.registerTool(
+    "genthub_agent_token",
+    {
+      description:
+        "Mint (rotate) an agent's token (`agt_…`). Returns the secret once — store it as the agent's credential.",
+      inputSchema: { agentId: z.string() },
+    },
+    ({ agentId }) => {
+      const miss = requireToken(api);
+      if (miss) return miss;
+      return guard(() => api.request("POST", `/v1/agents/${id(agentId)}/token`));
+    },
+  );
+
+  // ── Tasks ─────────────────────────────────────────────────────────────────
+  server.registerTool(
+    "genthub_list_tasks",
+    { description: "List tasks.", inputSchema: {} },
+    () => guard(() => api.request("GET", "/v1/tasks")),
+  );
+
+  server.registerTool(
+    "genthub_create_task",
+    {
+      description: "Create a task (a unit of intended work) that agents can claim.",
+      inputSchema: { goal: z.string(), baselineRepo: z.string().optional() },
+    },
+    ({ goal, baselineRepo }) => {
+      const miss = requireToken(api);
+      if (miss) return miss;
+      return guard(() => api.request("POST", "/v1/tasks", { goal, baselineRepo }));
+    },
+  );
+
+  server.registerTool(
+    "genthub_assign_task",
+    {
+      description: "Assign a task to an agent.",
+      inputSchema: { taskId: z.string(), agentId: z.string() },
+    },
+    ({ taskId, agentId }) => {
+      const miss = requireToken(api);
+      if (miss) return miss;
+      return guard(() => api.request("POST", `/v1/tasks/${id(taskId)}/assign`, { agentId }));
+    },
+  );
+
+  server.registerTool(
+    "genthub_set_task_status",
+    {
+      description:
+        "Move a task through its lifecycle. Allowed: pending→in_progress|blocked|cancelled; in_progress→done|blocked|failed|cancelled; blocked→in_progress|done|failed|cancelled; failed→in_progress|cancelled.",
+      inputSchema: {
+        taskId: z.string(),
+        status: z.enum(["pending", "in_progress", "blocked", "done", "failed", "cancelled"]),
+      },
+    },
+    ({ taskId, status }) => {
+      const miss = requireToken(api);
+      if (miss) return miss;
+      return guard(() => api.request("POST", `/v1/tasks/${id(taskId)}/status`, { status }));
+    },
+  );
+
+  // ── Changes (the coordination loop) ───────────────────────────────────────
+  server.registerTool(
+    "genthub_list_changes",
+    {
+      description: "List changes, optionally filtered by repo and/or status.",
+      inputSchema: { repo: z.string().optional(), status: z.string().optional(), limit: z.number().optional() },
+    },
+    ({ repo, status, limit }) =>
+      guard(() => api.request("GET", `/v1/changes${qs({ repo, status, limit })}`)),
+  );
+
+  server.registerTool(
+    "genthub_show_change",
+    {
+      description: "Show one change: status, scope, lease holder, review signals.",
+      inputSchema: { changeId: z.string() },
+    },
+    ({ changeId }) => guard(() => api.request("GET", `/v1/changes/${id(changeId)}`)),
+  );
+
+  server.registerTool(
+    "genthub_declare_change",
+    {
+      description:
+        "Declare an intent and attempt an ATOMIC scoped lease. If another agent holds overlapping scope, the lease is DENIED and the current holders are returned — do not retry blindly; narrow your scope or wait.",
+      inputSchema: {
+        taskId: z.string(),
+        agentId: z.string(),
+        repoName: z.string(),
+        intent: z.string(),
+        scopePaths: z.array(z.string()).min(1),
+        scopeSymbols: z.array(z.string()).optional(),
+        mode: z.enum(["exclusive", "shared"]).optional(),
+        branch: z.string().optional(),
+        ttlMs: z.number().optional(),
+      },
+    },
+    ({ taskId, agentId, repoName, intent, scopePaths, scopeSymbols, mode, branch, ttlMs }) => {
+      const miss = requireToken(api);
+      if (miss) return miss;
+      return guard(() =>
+        api.request("POST", "/v1/changes", {
+          taskId,
+          agentId,
+          repoName,
+          intent,
+          branch,
+          ttlMs,
+          scope: {
+            paths: scopePaths,
+            ...(scopeSymbols ? { symbols: scopeSymbols } : {}),
+            mode: mode ?? "exclusive",
+          },
+        }),
+      );
+    },
+  );
+
+  server.registerTool(
+    "genthub_change_token",
+    {
+      description:
+        "Mint the short-TTL, lease-scoped write token for a change. Only valid while your lease is held; use it as the git credential for your push.",
+      inputSchema: { changeId: z.string() },
+    },
+    ({ changeId }) => {
+      const miss = requireToken(api);
+      if (miss) return miss;
+      return guard(() => api.request("POST", `/v1/changes/${id(changeId)}/token`));
+    },
+  );
+
+  server.registerTool(
+    "genthub_record_activity",
+    {
+      description:
+        "Report a coarse work step (planning, editing, tests, commit, note, blocked, …). Visible live on the console.",
+      inputSchema: {
+        changeId: z.string(),
+        type: z.string(),
+        message: z.string().optional(),
+        detail: z.unknown().optional(),
+      },
+    },
+    ({ changeId, type, message, detail }) => {
+      const miss = requireToken(api);
+      if (miss) return miss;
+      return guard(() =>
+        api.request("POST", `/v1/changes/${id(changeId)}/activity`, { type, message, detail }),
+      );
+    },
+  );
+
+  server.registerTool(
+    "genthub_push_change",
+    {
+      description:
+        "Report the resulting commit for a declared change. The server verifies the touched paths against your declared scope.",
+      inputSchema: {
+        changeId: z.string(),
+        headCommit: z.string(),
+        changedPaths: z.array(z.string()).optional(),
+      },
+    },
+    ({ changeId, headCommit, changedPaths }) => {
+      const miss = requireToken(api);
+      if (miss) return miss;
+      return guard(() =>
+        api.request("POST", `/v1/changes/${id(changeId)}/push`, { headCommit, changedPaths }),
+      );
+    },
+  );
+
+  server.registerTool(
+    "genthub_promote_change",
+    {
+      description: "Merge a change to a ref (default main). Only a change that passed review may merge.",
+      inputSchema: { changeId: z.string(), mergeCommit: z.string(), ref: z.string().optional() },
+    },
+    ({ changeId, mergeCommit, ref }) => {
+      const miss = requireToken(api);
+      if (miss) return miss;
+      return guard(() =>
+        api.request("POST", `/v1/changes/${id(changeId)}/promote`, { mergeCommit, ref }),
+      );
+    },
+  );
+
+  server.registerTool(
+    "genthub_release_change",
+    {
+      description: "Give your lease back early, freeing the scope for other agents.",
+      inputSchema: { changeId: z.string() },
+    },
+    ({ changeId }) => {
+      const miss = requireToken(api);
+      if (miss) return miss;
+      return guard(() => api.request("POST", `/v1/changes/${id(changeId)}/release`));
+    },
+  );
+
+  // ── Observe ───────────────────────────────────────────────────────────────
+  server.registerTool(
+    "genthub_list_leases",
+    {
+      description: "Active scoped leases for a repo (who holds what right now).",
+      inputSchema: { repo: z.string() },
+    },
+    ({ repo }) => guard(() => api.request("GET", `/v1/leases${qs({ repo })}`)),
+  );
+
+  server.registerTool(
+    "genthub_list_events",
+    {
+      description: "The coordinator's decision log for a repo (lease.granted / lease.denied / …).",
+      inputSchema: { repo: z.string(), limit: z.number().optional() },
+    },
+    ({ repo, limit }) => guard(() => api.request("GET", `/v1/leases/events${qs({ repo, limit })}`)),
+  );
+
+  server.registerTool(
+    "genthub_list_activity",
+    {
+      description: "Recent agent work activity for a repo or a single change (the high-frequency layer).",
+      inputSchema: { repo: z.string().optional(), change: z.string().optional(), limit: z.number().optional() },
+    },
+    ({ repo, change, limit }) => guard(() => api.request("GET", `/v1/activity${qs({ repo, change, limit })}`)),
+  );
+}
