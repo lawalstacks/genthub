@@ -68,8 +68,9 @@ function clampTtl(ttlMs: number | undefined): number {
 export class RepoCoordinator extends DurableObject<Env> {
   private readonly db: DrizzleSqliteDODatabase<typeof coordinatorSchema>;
 
-  // Live stream state (Server-Sent Events). `clients` are the open subscriber
-  // controllers; `pending` buffers events recorded *inside* a transaction so we
+  // Live stream state. WebSocket subscribers are owned by the runtime
+  // (`ctx.getWebSockets()`); `clients` here are the Server-Sent Events fallback
+  // controllers. `pending` buffers events recorded *inside* a transaction so we
   // only push them once the transaction commits.
   private readonly encoder = new TextEncoder();
   private readonly clients = new Set<ReadableStreamDefaultController<Uint8Array>>();
@@ -79,6 +80,9 @@ export class RepoCoordinator extends DurableObject<Env> {
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     this.db = drizzle(ctx.storage, { schema: coordinatorSchema });
+    // Answer an application-level "ping" with "pong" without waking the object.
+    // This keeps hibernating WebSocket clients alive at zero duration cost.
+    ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
     ctx.blockConcurrencyWhile(async () => {
       this.migrate();
     });
@@ -294,13 +298,73 @@ export class RepoCoordinator extends DurableObject<Env> {
   // -------------------------------------------------------------------------
 
   /**
-   * HTTP entrypoint for the Durable Object. Only the SSE stream is served over
-   * `fetch` — Durable Object RPC can't carry a streaming body.
+   * HTTP entrypoint for the Durable Object. It serves the repo's live event feed
+   * over a **hibernatable WebSocket** when the client sends `Upgrade: websocket`,
+   * and falls back to **Server-Sent Events** otherwise.
+   *
+   * Why WebSockets first: `ctx.acceptWebSocket()` lets the runtime evict this
+   * object from memory while the connection stays open, so an idle console costs
+   * nothing (see Cloudflare's "Use WebSockets" best practice). SSE cannot
+   * hibernate — an open stream pins the object — so it is only the fallback.
+   *
+   * Durable Object RPC can't carry a streaming/upgrade body, so `fetch` is the
+   * only way in.
    */
   async fetch(request: Request): Promise<Response> {
     const url = new URL(request.url);
-    if (url.pathname.endsWith("/stream")) return this.stream(url);
-    return new Response("not found", { status: 404 });
+    if (!url.pathname.endsWith("/stream")) return new Response("not found", { status: 404 });
+    const upgrade = request.headers.get("Upgrade");
+    if (upgrade?.toLowerCase() === "websocket") return this.openSocket(url);
+    return this.stream(url);
+  }
+
+  /**
+   * Accept a hibernatable WebSocket. The runtime keeps the connection open even
+   * while this object is evicted; `webSocketMessage` re-initialises the object
+   * on demand. We backfill from the client's cursor before returning, so a
+   * client that reconnects (after a deploy or a network blip) loses nothing.
+   */
+  private openSocket(url: URL): Response {
+    const since = Number(url.searchParams.get("since") ?? "0") || 0;
+    const pair = new WebSocketPair();
+    const [client, server] = Object.values(pair);
+
+    this.ctx.acceptWebSocket(server);
+    // Persist the resume cursor with the connection so it survives hibernation.
+    server.serializeAttachment({ since });
+
+    for (const event of this.eventsSince(since)) {
+      try {
+        server.send(JSON.stringify(event));
+      } catch {
+        /* client vanished mid-backfill */
+      }
+    }
+
+    return new Response(null, { status: 101, webSocket: client });
+  }
+
+  /**
+   * Application-level messages. The runtime answers the literal "ping" via the
+   * auto-response registered in the constructor, so it never reaches here; this
+   * handler exists for an explicit `{ type: "resume", since }` catch-up request.
+   */
+  async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer): Promise<void> {
+    if (typeof message !== "string") return;
+    try {
+      const parsed = JSON.parse(message) as { type?: string; since?: number };
+      if (parsed.type === "resume" && typeof parsed.since === "number") {
+        for (const event of this.eventsSince(parsed.since)) {
+          try {
+            ws.send(JSON.stringify(event));
+          } catch {
+            break;
+          }
+        }
+      }
+    } catch {
+      /* not JSON — ignore */
+    }
   }
 
   /**
@@ -372,6 +436,19 @@ export class RepoCoordinator extends DurableObject<Env> {
   }
 
   private broadcast(event: CoordinatorEvent): void {
+    // Hibernatable WebSockets (preferred transport). `getWebSockets()` returns
+    // sockets even across hibernation, so this reaches clients the object was
+    // not holding in memory.
+    const payload = JSON.stringify(event);
+    for (const ws of this.ctx.getWebSockets()) {
+      try {
+        ws.send(payload);
+      } catch {
+        /* socket is closing; the runtime drops it */
+      }
+    }
+
+    // SSE fallback subscribers (in-memory controllers only).
     if (this.clients.size === 0) return;
     const chunk = this.encodeEvent(event);
     for (const controller of this.clients) {

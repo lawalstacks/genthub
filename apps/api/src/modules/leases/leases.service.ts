@@ -25,7 +25,11 @@ export function leasesService(env: Env) {
       return { repo, events: await coordinatorFor(env, repo).recentEvents(limit) };
     },
 
-    /** Stream coordination events for a repo as they happen (SSE passthrough). */
+    /**
+     * Open the repo's live event feed: a hibernatable WebSocket when the request
+     * carries `Upgrade: websocket`, otherwise Server-Sent Events. The coordinator
+     * Durable Object decides which to serve.
+     */
     async stream(repo: string, request: Request): Promise<Response> {
       return coordinatorFor(env, repo).fetch(request);
     },

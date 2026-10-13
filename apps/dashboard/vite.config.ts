@@ -2,9 +2,10 @@ import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 
-// Dev: proxy /v1 to the local Wrangler worker so cookies + SSE behave as they
-// do in production (same origin). Prod: the API Worker serves dist/ via Static
-// Assets, so there is no build-time API base URL to configure.
+// Dev: proxy /v1 to the local Wrangler worker so cookies, SSE and the
+// WebSocket upgrade behave as they do in production (same origin). Prod: the API
+// Worker serves dist/ via Static Assets, so there is no build-time API base URL
+// to configure.
 //
 // Override the dev API port with GENTHUB_API_URL (e.g. if 8787 is taken):
 //   GENTHUB_API_URL=http://localhost:8790 pnpm dev
@@ -22,6 +23,8 @@ export default defineConfig({
       "/v1": {
         target: apiTarget,
         changeOrigin: true,
+        // Forward the WebSocket upgrade for the live event feed.
+        ws: true,
       },
     },
   },
