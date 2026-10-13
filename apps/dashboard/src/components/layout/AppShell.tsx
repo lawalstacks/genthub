@@ -6,7 +6,7 @@ import {
   RefreshButton,
   Sidebar,
 } from "@cloudflare/kumo";
-import { BroadcastIcon, StackIcon } from "@phosphor-icons/react";
+import { BroadcastIcon, SignInIcon, StackIcon } from "@phosphor-icons/react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Outlet, useLocation, useNavigate } from "react-router-dom";
 import { NAV } from "./nav";
@@ -14,11 +14,13 @@ import { ApiStatus } from "./ApiStatus";
 import { LiveStatus } from "./LiveStatus";
 import { CommandMenu } from "./CommandMenu";
 import { RepoPicker } from "./RepoPicker";
+import { SignInDialog } from "./SignInDialog";
 import { ThemeToggle } from "./ThemeToggle";
 import { UserMenu } from "./UserMenu";
 import { useHealth } from "../../lib/api/queries";
 import { useLive } from "../../lib/live";
 import { useRepoStream } from "../../lib/stream";
+import { useSession } from "../../lib/session";
 
 /** App chrome: a collapsible Kumo sidebar plus a top bar of live controls. */
 export function AppShell() {
@@ -26,6 +28,9 @@ export function AppShell() {
   const navigate = useNavigate();
   const { autoRefresh, setAutoRefresh } = useLive();
   const health = useHealth();
+  const { status, user } = useSession();
+
+  const [signInOpen, setSignInOpen] = useState(false);
 
   // Follow the coordinator's event stream for the selected repo.
   useRepoStream();
@@ -49,7 +54,7 @@ export function AppShell() {
       <Sidebar>
         <Sidebar.Header>
           <div className="flex items-center gap-2">
-            <span className="flex size-7 shrink-0 items-center justify-center rounded-md bg-kumo-brand text-white">
+            <span className="flex size-7 shrink-0 items-center justify-center rounded-md bg-[#f6821f] text-white">
               <StackIcon size={16} weight="fill" />
             </span>
             <span className="flex items-center gap-2 group-data-[state=collapsed]/sidebar:hidden">
@@ -90,21 +95,44 @@ export function AppShell() {
       <Sidebar.Rail />
 
       <main className="flex min-w-0 flex-1 flex-col bg-kumo-canvas">
-        <header className="flex h-14 shrink-0 items-center gap-3 border-b border-kumo-hairline px-4">
+        {/*
+          Top bar, mobile-first: the picker shrinks, and status/search controls
+          progressively hide so the header stays usable from 320px up.
+          Kumo's Sidebar auto-collapses to a sheet below 768px (mobileBreakpoint).
+        */}
+        <header className="flex h-14 shrink-0 items-center gap-2 overflow-x-auto border-b border-kumo-hairline px-3 sm:gap-3 sm:px-4">
           <RepoPicker />
-          <CommandMenu />
-          <div className="ml-auto flex items-center gap-1.5">
+          <div className="hidden md:block">
+            <CommandMenu />
+          </div>
+          <div className="ml-auto flex shrink-0 items-center gap-1.5 sm:gap-2">
+            {status === "ready" && !user ? (
+              <Button
+                variant="secondary"
+                size="sm"
+                icon={SignInIcon}
+                title="Sign in to act on the workspace"
+                onClick={() => setSignInOpen(true)}
+              >
+                <span className="hidden sm:inline">Sign in</span>
+              </Button>
+            ) : null}
             {health.data ? (
               <span className="hidden text-xs text-kumo-subtle sm:inline">
                 v{health.data.version}
               </span>
             ) : null}
-            <ApiStatus />
-            <LiveStatus />
+            <div className="hidden md:block">
+              <ApiStatus />
+            </div>
+            <div className="hidden sm:block">
+              <LiveStatus />
+            </div>
             <Button
               variant="ghost"
               shape="square"
               size="sm"
+              className="hidden sm:inline-flex"
               aria-label={autoRefresh ? "Pause live updates" : "Resume live updates"}
               title={autoRefresh ? "Pause live updates" : "Resume live updates"}
               onClick={() => setAutoRefresh(!autoRefresh)}
@@ -124,13 +152,15 @@ export function AppShell() {
               onClick={refresh}
             />
             <ThemeToggle />
-            <UserMenu />
+            <UserMenu onSignIn={() => setSignInOpen(true)} />
           </div>
         </header>
-        <div className="min-h-0 flex-1 overflow-auto p-6">
+        <div className="min-h-0 flex-1 overflow-auto p-4 sm:p-6">
           <Outlet />
         </div>
       </main>
+
+      <SignInDialog open={signInOpen} onOpenChange={setSignInOpen} />
     </Sidebar.Provider>
   );
 }

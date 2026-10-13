@@ -2,17 +2,32 @@ import { Button, DropdownMenu } from "@cloudflare/kumo";
 import {
   ArrowSquareOutIcon,
   BookIcon,
-  GithubLogoIcon,
   GearIcon,
+  GithubLogoIcon,
   SignInIcon,
+  SignOutIcon,
 } from "@phosphor-icons/react";
+import { useNavigate } from "react-router-dom";
+import { routes } from "./nav";
+import { useSession } from "../../lib/session";
 
 function openExternal(href: string) {
   window.open(href, "_blank", "noopener,noreferrer");
 }
 
-/** Settings / links menu in the top bar. */
-export function UserMenu() {
+interface UserMenuProps {
+  onSignIn: () => void;
+}
+
+/**
+ * Gears / account menu in the top bar.
+ * — Anonymous: a working "Sign in" entry + docs links.
+ * — Signed in: shows who you are and offers Sign out.
+ */
+export function UserMenu({ onSignIn }: UserMenuProps) {
+  const { user, signOut } = useSession();
+  const navigate = useNavigate();
+
   return (
     <DropdownMenu>
       <DropdownMenu.Trigger
@@ -29,7 +44,12 @@ export function UserMenu() {
       />
       <DropdownMenu.Content>
         <DropdownMenu.Group>
-          <DropdownMenu.Label>Genthub</DropdownMenu.Label>
+          <DropdownMenu.Label>
+            {user ? `Signed in as ${user.handle}` : "Genthub"}
+          </DropdownMenu.Label>
+          <DropdownMenu.Item onClick={() => navigate(routes.docs)}>
+            <BookIcon size={16} /> Deploy & self-host docs
+          </DropdownMenu.Item>
           <DropdownMenu.Item onClick={() => openExternal("/v1/reference")}>
             <BookIcon size={16} /> API reference
           </DropdownMenu.Item>
@@ -42,9 +62,19 @@ export function UserMenu() {
           <DropdownMenu.Item onClick={() => openExternal("https://github.com/lawalstacks/genthub")}>
             <GithubLogoIcon size={16} /> Source on GitHub
           </DropdownMenu.Item>
-          <DropdownMenu.Item disabled>
-            <SignInIcon size={16} /> Sign in (soon)
-          </DropdownMenu.Item>
+          {user ? (
+            <DropdownMenu.Item
+              onClick={() => {
+                void signOut();
+              }}
+            >
+              <SignOutIcon size={16} /> Sign out
+            </DropdownMenu.Item>
+          ) : (
+            <DropdownMenu.Item onClick={onSignIn}>
+              <SignInIcon size={16} /> Sign in
+            </DropdownMenu.Item>
+          )}
         </DropdownMenu.Group>
       </DropdownMenu.Content>
     </DropdownMenu>

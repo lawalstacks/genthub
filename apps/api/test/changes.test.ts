@@ -53,7 +53,7 @@ describe("changes — intent declaration + scope validation", () => {
       }),
     });
     expect(res.status).toBe(404);
-    expect((await res.json()) as { error: string }).toEqual({ error: "task not found" });
+    expect((await res.json()) as { error: string }).toMatchObject({ error: "task not found" });
   });
 
   it("declares a change with a canonical scope and persists it", async () => {

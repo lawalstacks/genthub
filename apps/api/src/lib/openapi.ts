@@ -1,6 +1,7 @@
 import { OpenAPIHono, z } from "@hono/zod-openapi";
+import type { AppVariables } from "./actor";
 
-export type AppBindings = { Bindings: Env };
+export type AppBindings = { Bindings: Env; Variables: AppVariables };
 
 /** Shared error envelope for OpenAPI response definitions. */
 export const ErrorSchema = z.object({ error: z.string() }).openapi("Error");

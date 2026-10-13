@@ -4,6 +4,7 @@ import { AppError } from "../../lib/errors";
 import { coordinatorFor } from "../coordinator/coordinator.client";
 import type { DeclareChangeInput } from "./changes.types";
 import { changesRepository } from "./changes.repository";
+import { requireOwnership, type Actor } from "../../lib/actor";
 
 /**
  * Changes service — the coupling of the D1 registry with the per-repo
@@ -14,7 +15,7 @@ export function changesService(env: Env) {
   const repo = changesRepository(env);
 
   return {
-    async declare(input: DeclareChangeInput) {
+    async declare(input: DeclareChangeInput, createdBy?: string) {
       const [task] = await repo.findTask(input.taskId);
       if (!task) throw AppError.notFound("task not found");
 
@@ -31,6 +32,7 @@ export function changesService(env: Env) {
         intent: input.intent,
         scope: JSON.stringify(canonical),
         status: "declared",
+        createdBy: createdBy ?? null,
         createdAt: now,
       });
 
@@ -78,9 +80,10 @@ export function changesService(env: Env) {
       return { change: { ...change, scope: JSON.parse(change.scope) as Scope } };
     },
 
-    async release(id: string) {
+    async release(id: string, actor?: Actor) {
       const [change] = await repo.findById(id);
       if (!change) throw AppError.notFound("not found");
+      requireOwnership(actor, change.createdBy);
       const released = await coordinatorFor(env, change.repoName).release(id);
       if (released) await repo.setStatus(id, "abandoned");
       return { changeId: id, released };

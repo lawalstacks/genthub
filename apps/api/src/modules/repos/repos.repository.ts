@@ -1,3 +1,6 @@
+import { drizzle } from "drizzle-orm/d1";
+import { eq } from "drizzle-orm";
+import { repositories } from "../../db/schema";
 import type { RepoAccess } from "@genthub/contracts";
 import type { MintedRepo, MintedToken } from "./repos.types";
 
@@ -10,6 +13,24 @@ export function reposRepository(env: Env) {
     async list(limit = 100): Promise<unknown[]> {
       const page = await env.ARTIFACTS.list({ limit });
       return page.repos;
+    },
+
+    /**
+     * D1 mirror row for ownership/visibility seeds. Best-effort: Artifacts is
+     * the source of truth, so a failed insert never fails the operation.
+     */
+    recordRepository(name: string, createdBy: string | undefined): Promise<unknown> {
+      const db = drizzle(env.DB);
+      return db
+        .insert(repositories)
+        .values({ name, createdBy: createdBy ?? null, createdAt: Date.now() })
+        .onConflictDoNothing();
+    },
+
+    /** D1 ownership row for a repo (Artifacts is still the source of truth). */
+    findRepository(name: string) {
+      const db = drizzle(env.DB);
+      return db.select().from(repositories).where(eq(repositories.name, name)).limit(1);
     },
 
     async create(

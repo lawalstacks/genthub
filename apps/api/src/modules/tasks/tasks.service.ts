@@ -11,7 +11,7 @@ export function tasksService(env: Env) {
       return repo.list();
     },
 
-    async create(input: CreateTaskInput) {
+    async create(input: CreateTaskInput, createdBy?: string) {
       const now = Date.now();
       const id = crypto.randomUUID();
       await repo.insert({
@@ -20,6 +20,7 @@ export function tasksService(env: Env) {
         baselineRepo: input.baselineRepo ?? null,
         baselineCommit: input.baselineCommit ?? null,
         status: "pending",
+        createdBy: createdBy ?? null,
         createdAt: now,
       });
       return { id, goal: input.goal, status: "pending", createdAt: now };

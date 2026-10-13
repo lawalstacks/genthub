@@ -1,5 +1,5 @@
 import { createRoute } from "@hono/zod-openapi";
-import { requireAdmin } from "../../lib/auth";
+import { requireActor, createdByOf } from "../../lib/actor";
 import { ErrorSchema, createRouter } from "../../lib/openapi";
 import { changesService } from "./changes.service";
 import {
@@ -50,7 +50,9 @@ const declareRoute = createRoute({
   path: "/",
   tags: ["changes"],
   summary: "Declare an intent and attempt to lease it (atomic)",
-  middleware: [requireAdmin],
+  description:
+    "Open playground: any signed-in user can declare an intent and attempt a scoped lease. The actor is stamped as the creator.",
+  middleware: [requireActor],
   request: { body: { content: { "application/json": { schema: DeclareChangeBody } } } },
   responses: {
     201: {
@@ -69,7 +71,8 @@ const declareRoute = createRoute({
 
 changesRouter.openapi(declareRoute, async (c) => {
   const body = c.req.valid("json");
-  const result = await changesService(c.env).declare(body);
+  const actor = c.get("actor");
+  const result = await changesService(c.env).declare(body, createdByOf(actor));
   if (!result.leased) {
     return c.json(
       {
@@ -91,7 +94,7 @@ const releaseRoute = createRoute({
   path: "/{id}/release",
   tags: ["changes"],
   summary: "Release a change's lease",
-  middleware: [requireAdmin],
+  middleware: [requireActor],
   request: { params: ChangeIdParam },
   responses: {
     200: {
@@ -99,13 +102,15 @@ const releaseRoute = createRoute({
       content: { "application/json": { schema: ReleaseResultSchema } },
     },
     404: { description: "Not found", content: { "application/json": { schema: ErrorSchema } } },
+    403: { description: "Forbidden — not the owner", content: { "application/json": { schema: ErrorSchema } } },
     ...authResponses,
   },
 });
 
 changesRouter.openapi(releaseRoute, async (c) => {
   const { id } = c.req.valid("param");
-  return c.json(await changesService(c.env).release(id), 200);
+  const actor = c.get("actor");
+  return c.json(await changesService(c.env).release(id, actor), 200);
 });
 
 // POST /v1/changes/check-overlap — pure predicate exposed for tooling/agents
@@ -114,7 +119,7 @@ const overlapRoute = createRoute({
   path: "/check-overlap",
   tags: ["changes"],
   summary: "Check whether two scopes overlap (pure predicate)",
-  middleware: [requireAdmin],
+  middleware: [requireActor],
   request: { body: { content: { "application/json": { schema: OverlapBody } } } },
   responses: {
     200: {

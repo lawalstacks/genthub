@@ -1,12 +1,20 @@
-import { sqliteTable, text, integer, index } from "drizzle-orm/sqlite-core";
+import { sqliteTable, text, integer, index, uniqueIndex } from "drizzle-orm/sqlite-core";
 
-/** An agent identity that can hold leases and author changes. */
+/**
+ * Tenancy seeds (Phase 8 groundwork, §13 of SPEC):
+ * - `createdBy` — stamped from the session on every write so ownership can be
+ *   backfilled later without data archaeology.
+ * - `visibility` — defaults to `public` (the shared workspace); private scoping
+ *   is a later read-filter, never a schema redesign.
+ */
 export const agents = sqliteTable(
   "agents",
   {
     id: text("id").primaryKey(),
     name: text("name").notNull(),
     trustTier: integer("trust_tier").notNull().default(0),
+    createdBy: text("created_by"),
+    visibility: text("visibility").notNull().default("public"),
     createdAt: integer("created_at").notNull(),
   },
   (t) => [index("idx_agents_trust").on(t.trustTier)],
@@ -21,9 +29,45 @@ export const tasks = sqliteTable(
     baselineRepo: text("baseline_repo"),
     baselineCommit: text("baseline_commit"),
     status: text("status").notNull().default("pending"),
+    createdBy: text("created_by"),
     createdAt: integer("created_at").notNull(),
   },
   (t) => [index("idx_tasks_status").on(t.status)],
+);
+
+/** Repo registry — mirrors the Artifacts namespace so we can carry ownership
+ *  and visibility per repo without changing the Artifacts source of truth. */
+export const repositories = sqliteTable("repositories", {
+  name: text("name").primaryKey(),
+  createdBy: text("created_by"),
+  visibility: text("visibility").notNull().default("public"),
+  createdAt: integer("created_at").notNull(),
+});
+
+/** A human identity. Sessions are signed cookies pointing at a user row. */
+export const users = sqliteTable(
+  "users",
+  {
+    id: text("id").primaryKey(),
+    email: text("email").notNull(),
+    handle: text("handle").notNull(),
+    createdAt: integer("created_at").notNull(),
+  },
+  (t) => [uniqueIndex("users_email_unique").on(t.email)],
+);
+
+/** Magic-link challenges. Codes are short-lived and single-use. */
+export const magicLinks = sqliteTable(
+  "magic_links",
+  {
+    id: text("id").primaryKey(),
+    email: text("email").notNull(),
+    code: text("code").notNull(),
+    createdAt: integer("created_at").notNull(),
+    expiresAt: integer("expires_at").notNull(),
+    usedAt: integer("used_at"),
+  },
+  (t) => [index("idx_magic_links_email").on(t.email)],
 );
 
 /** A declared agent intent + its change lifecycle row. */
@@ -40,6 +84,8 @@ export const changes = sqliteTable(
     scope: text("scope").notNull(),
     status: text("status").notNull().default("declared"),
     headCommit: text("head_commit"),
+    createdBy: text("created_by"),
+    visibility: text("visibility").notNull().default("public"),
     createdAt: integer("created_at").notNull(),
   },
   (t) => [

@@ -12,7 +12,13 @@ export function agentsRepository(env: Env) {
     findById: (id: string) => db.select().from(agents).where(eq(agents.id, id)).limit(1),
 
     /** Idempotent registration: upsert by id so re-registering refreshes the profile. */
-    register: (row: { id: string; name: string; trustTier: number; createdAt: number }) =>
+    register: (row: {
+      id: string;
+      name: string;
+      trustTier: number;
+      createdBy?: string | null;
+      createdAt: number;
+    }) =>
       db
         .insert(agents)
         .values(row)

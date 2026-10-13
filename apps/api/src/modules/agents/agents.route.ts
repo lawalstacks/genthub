@@ -1,5 +1,5 @@
 import { createRoute } from "@hono/zod-openapi";
-import { requireAdmin } from "../../lib/auth";
+import { requireActor } from "../../lib/actor";
 import { ErrorSchema, createRouter } from "../../lib/openapi";
 import { agentsService } from "./agents.service";
 import {
@@ -37,18 +37,20 @@ const registerRoute = createRoute({
   tags: ["agents"],
   summary: "Register (or refresh) an agent identity",
   description:
-    "Idempotent by id: registers a new agent or refreshes its name/trust tier. Requires admin auth.",
-  middleware: [requireAdmin],
+    "Open playground: any signed-in user can register agents. Idempotent by id: registers a new agent or refreshes its name/trust tier. A legacy admin token still works as a break-glass fallback.",
+  middleware: [requireActor],
   request: { body: { content: { "application/json": { schema: CreateAgentBody } } } },
   responses: {
     201: { description: "Registered", content: { "application/json": { schema: CreatedAgentSchema } } },
     400: { description: "Bad request", content: { "application/json": { schema: ErrorSchema } } },
     401: { description: "Unauthorized", content: { "application/json": { schema: ErrorSchema } } },
+    403: { description: "Forbidden — not the owner", content: { "application/json": { schema: ErrorSchema } } },
   },
 });
 
 agentsRouter.openapi(registerRoute, async (c) => {
   const body = c.req.valid("json");
-  const agent = await agentsService(c.env).register(body);
+  const actor = c.get("actor");
+  const agent = await agentsService(c.env).register(body, actor);
   return c.json({ agent }, 201);
 });

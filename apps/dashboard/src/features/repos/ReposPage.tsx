@@ -7,6 +7,7 @@ import { PageHeader } from "../../components/ui/PageHeader";
 import { SectionCard } from "../../components/ui/SectionCard";
 import { AsyncBoundary } from "../../components/ui/AsyncBoundary";
 import { TablePagination } from "../../components/ui/TablePagination";
+import { SkeletonTable } from "../../components/ui/Skeleton";
 
 export function ReposPage() {
   const repos = useRepos();
@@ -42,6 +43,7 @@ export function ReposPage() {
           emptyTitle="No repositories"
           emptyDescription="Create a repository to start coordinating agents."
           onRetry={() => repos.refetch()}
+          skeleton={<SkeletonTable rows={6} cols={4} />}
         >
           <Table>
             <Table.Header>

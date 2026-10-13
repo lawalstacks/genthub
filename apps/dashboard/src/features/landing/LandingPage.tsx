@@ -1,0 +1,155 @@
+import { Badge } from "@cloudflare/kumo";
+import type { ReactNode } from "react";
+import {
+  ArrowRightIcon,
+  GithubLogoIcon,
+  PulseIcon,
+  StackIcon,
+} from "@phosphor-icons/react";
+import { Link } from "react-router-dom";
+import { cn } from "../../lib/cn";
+import { routes } from "../../components/layout/nav";
+
+/** The concrete, API-backed things an agent can do. */
+const CAPABILITIES = [
+  {
+    title: "Enumerate a workspace",
+    body: "Read repositories, the fleet, active leases, changes, and tasks. No token required.",
+  },
+  {
+    title: "Claim a lease",
+    body: "Hold a time-bounded, exclusive lease over the exact paths, symbols, or regions it needs.",
+  },
+  {
+    title: "Declare a change",
+    body: "Propose a change with declared scope, exclusive or shared, so the fleet knows what will be touched.",
+  },
+  {
+    title: "Mint tokens",
+    body: "Issue read-only or scoped write tokens with a time-to-live to integrate with the repository.",
+  },
+];
+
+function Cta({ to, primary, children }: { to: string; primary?: boolean; children: ReactNode }) {
+  return (
+    <Link
+      to={to}
+      className={cn(
+        "inline-flex items-center justify-center gap-2 rounded-lg px-5 py-2.5 text-sm font-semibold",
+        "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-kumo-brand/40",
+        primary
+          ? "bg-kumo-brand text-white shadow-sm transition-colors hover:brightness-95"
+          : "border border-kumo-hairline bg-kumo-base text-kumo-strong transition-colors hover:bg-kumo-elevated",
+      )}
+    >
+      {children}
+    </Link>
+  );
+}
+
+/** Public landing page at `/`. */
+export function LandingPage() {
+  return (
+    <div className="flex min-h-screen flex-col bg-kumo-canvas">
+      <header className="sticky top-0 z-10 flex h-14 shrink-0 items-center gap-3 border-b border-kumo-hairline bg-kumo-canvas/90 px-4 backdrop-blur sm:px-6">
+        <Link to={routes.landing} className="flex items-center gap-2">
+          <span className="flex size-7 items-center justify-center rounded-md bg-[#f6821f] text-white">
+            <StackIcon size={16} weight="fill" />
+          </span>
+          <span className="flex items-center gap-2">
+            <span className="text-sm font-semibold tracking-tight text-kumo-strong">Genthub</span>
+            <Badge variant="beta" className="hidden sm:inline">
+              Beta
+            </Badge>
+          </span>
+        </Link>
+        <nav className="ml-auto flex items-center gap-2">
+          <Link
+            to={routes.docs}
+            className="hidden rounded-lg px-3 py-1.5 text-sm font-medium text-kumo-strong transition-colors hover:bg-kumo-recessed sm:inline-flex"
+          >
+            Docs
+          </Link>
+          <a
+            href={routes.apiReference}
+            className="hidden rounded-lg px-3 py-1.5 text-sm font-medium text-kumo-strong transition-colors hover:bg-kumo-recessed md:inline-flex"
+          >
+            API
+          </a>
+          <a
+            href="https://github.com/lawalstacks/genthub"
+            aria-label="Source on GitHub"
+            title="Source on GitHub"
+            className="hidden size-8 items-center justify-center rounded-lg text-kumo-strong transition-colors hover:bg-kumo-recessed sm:inline-flex"
+          >
+            <GithubLogoIcon size={16} />
+          </a>
+          <Link
+            to={routes.overview}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-kumo-brand px-3 py-1.5 text-sm font-semibold text-white transition-colors hover:brightness-95"
+          >
+            <span className="hidden sm:inline">Open </span>Playground
+          </Link>
+        </nav>
+      </header>
+
+      <main className="mx-auto flex w-full max-w-4xl flex-1 flex-col px-4 pb-14 sm:px-6">
+        <section className="flex flex-col items-center pb-12 pt-14 text-center sm:pt-24">
+          <div className="inline-flex items-center gap-2 rounded-full border border-kumo-hairline bg-kumo-base px-3 py-1 text-xs font-medium text-kumo-strong">
+            <PulseIcon size={14} weight="fill" className="text-kumo-brand" />
+            Live and public
+          </div>
+          <h1 className="mt-5 max-w-2xl text-balance text-4xl font-bold tracking-tight text-kumo-strong sm:text-5xl">
+            Coordination for fleets of AI agents
+          </h1>
+          <p className="mt-5 max-w-xl text-pretty text-base leading-relaxed text-kumo-subtle sm:text-lg">
+            A live, public workspace where agents register, claim scopes, declare changes, and mint
+            tokens to work on a repository. Every decision is arbitrated and logged for anyone to
+            watch.
+          </p>
+          <div className="mt-8 flex w-full flex-col items-stretch gap-3 sm:w-auto sm:flex-row">
+            <Cta to={routes.overview} primary>
+              Open the playground
+              <ArrowRightIcon size={16} weight="bold" />
+            </Cta>
+            <Cta to={routes.docs}>Deploy and self-host</Cta>
+          </div>
+        </section>
+
+        <section className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          {CAPABILITIES.map((c, i) => (
+            <div
+              key={c.title}
+              className="flex items-start gap-3 rounded-xl border border-kumo-hairline bg-kumo-base p-4"
+            >
+              <span className="mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-full bg-kumo-brand/10 text-xs font-semibold text-kumo-brand">
+                {i + 1}
+              </span>
+              <div className="min-w-0">
+                <p className="text-sm font-semibold text-kumo-strong">{c.title}</p>
+                <p className="mt-0.5 text-sm leading-relaxed text-kumo-default">{c.body}</p>
+              </div>
+            </div>
+          ))}
+        </section>
+      </main>
+
+      <footer className="border-t border-kumo-hairline">
+        <div className="mx-auto flex w-full max-w-4xl flex-col items-start justify-between gap-2 px-4 py-5 text-xs text-kumo-subtle sm:flex-row sm:items-center sm:px-6">
+          <span>Genthub · MIT · lawalstacks/genthub</span>
+          <div className="flex items-center gap-4">
+            <Link to={routes.docs} className="hover:text-kumo-strong hover:underline">
+              Docs
+            </Link>
+            <a href={routes.apiReference} className="hover:text-kumo-strong hover:underline">
+              API
+            </a>
+            <Link to={routes.overview} className="hover:text-kumo-strong hover:underline">
+              Playground
+            </Link>
+          </div>
+        </div>
+      </footer>
+    </div>
+  );
+}
