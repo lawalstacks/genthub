@@ -28,6 +28,8 @@ declare global {
     EMAIL_FROM?: string;
     GITHUB_CLIENT_ID?: string;
     GITHUB_CLIENT_SECRET?: string;
+    /** Overrides the default prod callback URL for the GitHub OAuth app. */
+    GITHUB_REDIRECT_URI?: string;
     SEND_EMAIL?: EmailSenderLike;
   }
 }

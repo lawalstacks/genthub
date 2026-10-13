@@ -91,3 +91,37 @@ export function sessionCookieOptions(secure: boolean): CookieOptions {
 export function readSessionCookie(c: Context): string | undefined {
   return getCookie(c, SESSION_COOKIE);
 }
+
+const OAUTH_STATE_TTL_MS = 10 * 60 * 1000;
+
+/**
+ * Sign an OAuth `state` carry-through value (CSRF defense for the GitHub flow).
+ *
+ * Stateless like the session cookie: `b64url({ s, exp }).hmac`. The callback
+ * verifies the signature and expiry before trusting the round-tripped state, so
+ * a forged or replayed callback is rejected without any server-side store.
+ */
+export async function signOAuthState(state: string, secret: string): Promise<string> {
+  const payload = b64url(JSON.stringify({ s: state, exp: Date.now() + OAUTH_STATE_TTL_MS }));
+  return `${payload}.${await hmac(secret, payload)}`;
+}
+
+/** Verify a signed OAuth state token, returning the original state or null. */
+export async function verifyOAuthState(
+  token: string | undefined,
+  secret: string,
+): Promise<string | null> {
+  if (!token) return null;
+  const [payload, sig] = token.split(".");
+  if (!payload || !sig) return null;
+  const expected = await hmac(secret, payload);
+  if (!timingSafeEqual(expected, sig)) return null;
+  try {
+    const parsed = JSON.parse(unb64url(payload)) as { s?: unknown; exp?: unknown };
+    if (typeof parsed.s !== "string" || typeof parsed.exp !== "number") return null;
+    if (parsed.exp < Date.now()) return null;
+    return parsed.s;
+  } catch {
+    return null;
+  }
+}

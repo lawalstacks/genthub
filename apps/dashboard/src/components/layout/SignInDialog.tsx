@@ -61,6 +61,20 @@ export function SignInDialog({ open, onOpenChange }: SignInDialogProps) {
     }
   }
 
+  async function startGithub() {
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await fetch("/v1/auth/github/start");
+      const body = (await res.json()) as { url?: string; error?: string };
+      if (!res.ok || !body.url) throw new Error(body.error ?? "Could not start GitHub sign-in");
+      window.location.assign(body.url);
+    } catch (err) {
+      setBusy(false);
+      setError(err instanceof Error ? err.message : "Could not start GitHub sign-in");
+    }
+  }
+
   return (
     <Dialog.Root
       open={open}
@@ -118,7 +132,9 @@ export function SignInDialog({ open, onOpenChange }: SignInDialogProps) {
             <Button
               variant="secondary"
               icon={GithubLogoIcon}
+              loading={busy}
               disabled={!providers.github}
+              onClick={() => void startGithub()}
               title={
                 providers.github
                   ? "Continue with GitHub"
@@ -131,7 +147,7 @@ export function SignInDialog({ open, onOpenChange }: SignInDialogProps) {
 
             {!providers.github && (
               <p className="text-center text-xs text-kumo-subtle">
-                GitHub sign-in is coming online — magic link works today.
+                GitHub sign-in isn't enabled on this deployment yet.
               </p>
             )}
           </div>

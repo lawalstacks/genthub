@@ -41,3 +41,19 @@ export const MagicLinkResultSchema = z
 export const VerifyResultSchema = z.object({ user: UserPublicSchema }).openapi("VerifyResult");
 
 export const LogoutResultSchema = z.object({ ok: z.boolean() }).openapi("LogoutResult");
+
+export const GithubStartResultSchema = z
+  .object({
+    url: z.string().url(),
+    state: z.string(),
+  })
+  .openapi("GithubStartResult");
+
+export const GithubCallbackQuerySchema = z
+  .object({
+    code: z.string().optional(),
+    state: z.string().optional(),
+    next: z.string().optional(),
+    error: z.string().optional(),
+  })
+  .openapi("GithubCallbackQuery");
