@@ -6,6 +6,7 @@ bun.lockb
 # build
 dist
 .wrangler
+.mf
 *.tsbuildinfo
 
 # local env

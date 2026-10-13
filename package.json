@@ -4,6 +4,7 @@
   "private": true,
   "description": "The Git platform for the agentic era — coordination-first, conflict-preventing, context-preserving collaboration on Cloudflare Workers + Artifacts.",
   "license": "MIT",
+  "packageManager": "pnpm@10.33.0",
   "scripts": {
     "dev": "pnpm --filter @genthub/api dev",
     "deploy": "pnpm --filter @genthub/api deploy",
@@ -17,7 +18,8 @@
     "check": "pnpm typecheck && pnpm test"
   },
   "devDependencies": {
+    "@cloudflare/vitest-plugin": "^1.4.0",
     "typescript": "^5.8.0",
-    "vitest": "^3.2.4"
+    "vitest": "^4.1.11"
   }
 }

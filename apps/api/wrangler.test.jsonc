@@ -1,0 +1,28 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "genthub-test",
+  "main": "./src/index.ts",
+  "compatibility_date": "2026-07-12",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": true,
+
+  // Test-only config for the Cloudflare Workers Vitest integration
+  // (@cloudflare/vitest-plugin). Mirrors wrangler.jsonc EXCEPT:
+  //  - no `artifacts` binding (Miniflare does not emulate Artifacts; the
+  //    test suite injects a fake ARTIFACTS binding via miniflare.bindings)
+  // D1 IS real here: Miniflare backs it with local SQLite and applies
+  // migrations/ on pool startup.
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "genthub-db",
+      "database_id": "test-local-db",
+      "migrations_dir": "migrations/"
+    }
+  ],
+
+  "vars": {
+    "ADMIN_TOKEN": "test-admin-token",
+    "ENVIRONMENT": "test"
+  }
+}

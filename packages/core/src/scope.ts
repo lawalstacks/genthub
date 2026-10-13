@@ -1,13 +1,21 @@
 import type { RegionScope, Scope } from "@genthub/contracts";
 
-/** Path prefix pairs that overlap ("src/auth/" covers "src/auth/session.ts"). */
+/**
+ * Normalize a path claim:
+ * - strips leading "./" and trailing slashes,
+ * - preserves "/" (the whole-repo claim) as "/" — it must NOT collapse to "".
+ */
 export function normalizePath(p: string): string {
-  return p.trim().replace(/^\.\//, "").replace(/\/+$/, "");
+  const trimmed = p.trim().replace(/^\.\//, "");
+  if (trimmed === "") return "";
+  return /^\/+$/.test(trimmed) ? "/" : trimmed.replace(/\/+$/, "");
 }
 
 /**
  * True if two path claims overlap. We model paths as prefixes: a claim on
  * "src/auth" conflicts with a claim on "src/auth/session.ts".
+ *
+ * A claim on "/" means "the whole repo" and conflicts with every other claim.
  *
  * TODO(Phase 3): support glob patterns (src/auth/*.ts) and gitignore semantics.
  */
@@ -16,6 +24,7 @@ export function pathsOverlap(a: string[], b: string[]): boolean {
   const pb = b.map(normalizePath).filter(Boolean);
   for (const x of pa) {
     for (const y of pb) {
+      if (x === "/" || y === "/") return true;
       if (x === y) return true;
       if (x.startsWith(y + "/") || y.startsWith(x + "/")) return true;
     }

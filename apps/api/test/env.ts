@@ -1,0 +1,38 @@
+import { env as runtimeEnv } from "cloudflare:workers";
+import { FakeArtifacts } from "./helpers/fake-artifacts";
+
+/**
+ * Build the Env handed to the Hono app in tests.
+ *
+ * - DB: the REAL D1 binding from the pool — Miniflare backs it with local
+ *   SQLite and applies apps/api/migrations on startup, so Drizzle runs
+ *   against actual SQL semantics, not a mock.
+ * - ARTIFACTS: fake (no local Artifacts emulation; remote service anyway).
+ * - ADMIN_TOKEN / ENVIRONMENT: from wrangler.test.jsonc vars.
+ */
+export function testEnv(): Env {
+  // workers-types types env as Cloudflare.Env (DB/ARTIFACTS/ENVIRONMENT only);
+  // ADMIN_TOKEN is our manual augmentation, so go through the global Env shape.
+  const runtime = runtimeEnv as unknown as Env;
+  return {
+    DB: runtime.DB,
+    ARTIFACTS: new FakeArtifacts() as unknown as Artifacts,
+    ADMIN_TOKEN: runtime.ADMIN_TOKEN,
+    ENVIRONMENT: runtime.ENVIRONMENT,
+  };
+}
+
+/** Test helper: query D1 directly with real SQL to assert persisted state. */
+export async function queryD1<T>(sql: string, ...params: unknown[]): Promise<T[]> {
+  const stmt = runtimeEnv.DB.prepare(sql);
+  const { results } = await (params.length ? stmt.bind(...params) : stmt).all();
+  return results as T[];
+}
+
+export function adminHeaders(extra: Record<string, string> = {}): Record<string, string> {
+  return {
+    authorization: "Bearer test-admin-token",
+    "content-type": "application/json",
+    ...extra,
+  };
+}
