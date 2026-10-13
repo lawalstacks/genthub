@@ -70,6 +70,35 @@ export const DeclaredChangeSchema = z
   .object({ change: ChangeSummary, lease: LeaseSchema })
   .openapi("DeclaredChange");
 
+export const PushChangeBody = z
+  .object({
+    headCommit: z.string().min(1),
+    changedPaths: z.array(z.string()).optional(),
+  })
+  .openapi("PushChangeInput");
+
+export const PushValidationSchema = z
+  .object({
+    verified: z.boolean(),
+    source: z.enum(["declared", "artifacts"]),
+    changedPaths: z.array(z.string()),
+    inScope: z.array(z.string()),
+    outOfScope: z.array(z.string()),
+  })
+  .openapi("PushValidation");
+
+export const PushResultSchema = z
+  .object({
+    change: z.object({
+      id: z.string(),
+      status: z.string(),
+      headCommit: z.string().nullable(),
+      scope: ScopeSchema,
+    }),
+    validation: PushValidationSchema,
+  })
+  .openapi("PushResult");
+
 export const LeaseDeniedSchema = z
   .object({
     error: z.string(),

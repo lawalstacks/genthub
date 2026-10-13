@@ -33,6 +33,15 @@ export class FakeRepo {
       token: `tok-${name}`,
     };
   }
+
+  /** Read surface: the fake has no Git objects, so reads resolve to `null`. */
+  async readCommit(_hash: string): Promise<null> {
+    return null;
+  }
+
+  async readTree(_hash: string): Promise<null> {
+    return null;
+  }
 }
 
 export class FakeArtifacts {

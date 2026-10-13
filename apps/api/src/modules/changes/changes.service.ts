@@ -1,7 +1,8 @@
 import type { Intent, Scope } from "@genthub/contracts";
-import { canonicalScope, scopesOverlap } from "@genthub/core";
+import { canonicalScope, partitionPathsByScope, scopesOverlap } from "@genthub/core";
 import { AppError } from "../../lib/errors";
 import { coordinatorFor } from "../coordinator/coordinator.client";
+import { reposRepository } from "../repos/repos.repository";
 import type { DeclareChangeInput } from "./changes.types";
 import { changesRepository } from "./changes.repository";
 import { requireOwnership, type Actor } from "../../lib/actor";
@@ -78,6 +79,64 @@ export function changesService(env: Env) {
       const [change] = await repo.findById(id);
       if (!change) throw AppError.notFound("not found");
       return { change: { ...change, scope: JSON.parse(change.scope) as Scope } };
+    },
+
+    /**
+     * Record a pushed head commit and validate the actual diff against the
+     * lease. This is G3 — predict, then verify: the agent declared a scope up
+     * front, and here we check what it really touched.
+     *
+     * `changedPaths` may be supplied by the harness (which knows the diff from
+     * git); otherwise we compute it from Artifacts by walking the commit
+     * against its first parent. Out-of-scope paths mark the change
+     * `conflicted`; an unverifiable (symbol-only) scope is recorded as
+     * `pushed` rather than silently validated.
+     */
+    async push(
+      id: string,
+      input: { headCommit: string; changedPaths?: string[] },
+      actor?: Actor,
+    ) {
+      const [change] = await repo.findById(id);
+      if (!change) throw AppError.notFound("not found");
+      requireOwnership(actor, change.createdBy);
+
+      const scope = canonicalScope(JSON.parse(change.scope) as Scope);
+
+      let source: "declared" | "artifacts" = "declared";
+      let changedPaths = input.changedPaths;
+      if (!changedPaths) {
+        source = "artifacts";
+        changedPaths = await reposRepository(env).changedPaths(
+          change.repoName,
+          input.headCommit,
+        );
+      }
+
+      const { inScope, outOfScope, verifiable } = partitionPathsByScope(
+        changedPaths,
+        scope,
+      );
+      const status =
+        outOfScope.length > 0 ? "conflicted" : verifiable ? "validated" : "pushed";
+
+      await repo.setHead(id, input.headCommit, status);
+
+      return {
+        change: {
+          id,
+          status,
+          headCommit: input.headCommit,
+          scope,
+        },
+        validation: {
+          verified: verifiable,
+          source,
+          changedPaths,
+          inScope,
+          outOfScope,
+        },
+      };
     },
 
     async release(id: string, actor?: Actor) {

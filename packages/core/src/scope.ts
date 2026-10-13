@@ -67,6 +67,43 @@ export function scopesOverlap(a: Scope, b: Scope): boolean {
 }
 
 /**
+ * Partition a pushed commit's changed paths against the scope an agent leased.
+ *
+ * This is the verifier half of the invitation model: a lease is a *promise*
+ * about what an agent will touch, and this checks the promise against the
+ * reality of the diff. Path containment is prefix-based, matching
+ * {@link pathsOverlap}, and files named by `regions` are allowed too.
+ *
+ * A scope that constrains only symbols cannot be checked against a path list
+ * (that needs an AST), so we report `verifiable: false` rather than pretending
+ * the diff passed.
+ */
+export function partitionPathsByScope(
+  changedPaths: string[],
+  scope: Scope,
+): { inScope: string[]; outOfScope: string[]; verifiable: boolean } {
+  const allowed = [
+    ...(scope.paths ?? []),
+    ...(scope.regions ?? []).map((r) => r.file),
+  ]
+    .map(normalizePath)
+    .filter(Boolean);
+
+  const verifiable = allowed.length > 0;
+  const inScope: string[] = [];
+  const outOfScope: string[] = [];
+
+  for (const raw of changedPaths) {
+    const p = normalizePath(raw);
+    if (!p) continue;
+    if (verifiable && !pathsOverlap([p], allowed)) outOfScope.push(p);
+    else inScope.push(p);
+  }
+
+  return { inScope, outOfScope, verifiable };
+}
+
+/**
  * Canonical, deduplicated view of a scope. Stable sets are the set memberships
  * used for equality/locking comparisons.
  */

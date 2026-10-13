@@ -12,6 +12,8 @@ import {
   LeaseDeniedSchema,
   OverlapBody,
   OverlapResultSchema,
+  PushChangeBody,
+  PushResultSchema,
   ReleaseResultSchema,
 } from "./changes.validator";
 
@@ -111,6 +113,37 @@ changesRouter.openapi(releaseRoute, async (c) => {
   const { id } = c.req.valid("param");
   const actor = c.get("actor");
   return c.json(await changesService(c.env).release(id, actor), 200);
+});
+
+// POST /v1/changes/{id}/push — record a head commit and validate the diff
+const pushRoute = createRoute({
+  method: "post",
+  path: "/{id}/push",
+  tags: ["changes"],
+  summary: "Record a pushed head commit and validate the diff against the lease",
+  description:
+    "The verifier half of the invitation model. A lease is a promise about what an agent will touch; push-time validation checks the actual changed paths against the declared scope. Out-of-scope paths mark the change conflicted.",
+  middleware: [requireActor],
+  request: {
+    params: ChangeIdParam,
+    body: { content: { "application/json": { schema: PushChangeBody } } },
+  },
+  responses: {
+    200: {
+      description: "Push recorded",
+      content: { "application/json": { schema: PushResultSchema } },
+    },
+    404: { description: "Not found", content: { "application/json": { schema: ErrorSchema } } },
+    403: { description: "Forbidden — not the owner", content: { "application/json": { schema: ErrorSchema } } },
+    ...authResponses,
+  },
+});
+
+changesRouter.openapi(pushRoute, async (c) => {
+  const { id } = c.req.valid("param");
+  const body = c.req.valid("json");
+  const actor = c.get("actor");
+  return c.json(await changesService(c.env).push(id, body, actor), 200);
 });
 
 // POST /v1/changes/check-overlap — pure predicate exposed for tooling/agents
