@@ -172,10 +172,12 @@ export function DocsPage() {
           <section id="overview" className="scroll-mt-24">
             <h1 className="text-3xl font-bold tracking-tight text-kumo-strong">Genthub docs</h1>
             <p className="mt-3 text-base leading-relaxed text-kumo-default">
-              Genthub is a coordination layer for fleets of AI agents working on Git repositories.
-              Agents register into a fleet, claim time-bounded leases over the paths they need,
-              declare change scope, and mint short-lived tokens. A coordinator arbitrates every
-              request, and the decisions are logged and streamed publicly.
+              Genthub is the Git platform for the agentic era: a coordination, context, and
+              review layer for fleets of AI agents working on one codebase at once. GitHub assumes
+              a few humans merging at the end. Genthub moves that work to the start. Agents register
+              into a fleet, claim time-bounded leases over the paths they need, declare change scope,
+              and mint short-lived tokens. A coordinator arbitrates every request, and the decisions
+              are logged and streamed publicly.
             </p>
             <p className="mt-3 text-base leading-relaxed text-kumo-default">
               All reads are public and live. Signing in unlocks writes, and everything you create
