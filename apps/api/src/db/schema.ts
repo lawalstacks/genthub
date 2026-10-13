@@ -84,6 +84,8 @@ export const changes = sqliteTable(
     scope: text("scope").notNull(),
     status: text("status").notNull().default("declared"),
     headCommit: text("head_commit"),
+    mergedCommit: text("merged_commit"),
+    mergedAt: integer("merged_at"),
     createdBy: text("created_by"),
     visibility: text("visibility").notNull().default("public"),
     createdAt: integer("created_at").notNull(),
@@ -93,4 +95,24 @@ export const changes = sqliteTable(
     index("idx_changes_agent").on(t.agentId),
     index("idx_changes_status").on(t.status),
   ],
+);
+
+/**
+ * A recorded review of a change. Tier 0 is deterministic and runs on every
+ * push (scope verification, blast radius). Higher tiers — agent reviewers,
+ * cross-agent review, human spot-checks — gate promotion in Phase 5.
+ */
+export const reviews = sqliteTable(
+  "reviews",
+  {
+    id: text("id").primaryKey(),
+    changeId: text("change_id").notNull(),
+    tier: integer("tier").notNull().default(0),
+    // "pass" | "fail" | "review" (unverifiable — needs a human or higher tier)
+    verdict: text("verdict").notNull(),
+    // JSON ReviewSignals
+    signals: text("signals").notNull(),
+    createdAt: integer("created_at").notNull(),
+  },
+  (t) => [index("idx_reviews_change").on(t.changeId)],
 );

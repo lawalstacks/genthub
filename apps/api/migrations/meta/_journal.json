@@ -15,6 +15,13 @@
       "when": 1791894507542,
       "tag": "0001_sleepy_zodiak",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1791914476627,
+      "tag": "0002_melodic_lake",
+      "breakpoints": true
     }
   ]
 }

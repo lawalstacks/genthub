@@ -7,6 +7,48 @@ import type { DeclareChangeInput } from "./changes.types";
 import { changesRepository } from "./changes.repository";
 import { requireOwnership, type Actor } from "../../lib/actor";
 
+export type ReviewVerdict = "pass" | "fail" | "review";
+
+/** Structured output of the deterministic tier-0 review (stored as JSON). */
+export interface Tier0Signals {
+  tier: 0;
+  kind: "scope-verification";
+  verdict: ReviewVerdict;
+  changedFiles: number;
+  inScope: number;
+  outOfScope: string[];
+  verifiable: boolean;
+}
+
+/**
+ * Tier-0 review — deterministic, and it runs on *every* push. It is the durable
+ * record of the push-time verification: did the change touch only what it
+ * reserved? A failing verdict (out-of-scope paths) blocks promotion; an
+ * unverifiable (symbol-only) scope is held for review rather than silently
+ * passed. Higher tiers (agent reviewers, human spot-checks) arrive in Phase 5.
+ */
+export function tier0Review(input: {
+  changedPaths: string[];
+  inScope: string[];
+  outOfScope: string[];
+  verifiable: boolean;
+}): { verdict: ReviewVerdict; signals: Tier0Signals } {
+  const verdict: ReviewVerdict =
+    input.outOfScope.length > 0 ? "fail" : input.verifiable ? "pass" : "review";
+  return {
+    verdict,
+    signals: {
+      tier: 0,
+      kind: "scope-verification",
+      verdict,
+      changedFiles: input.changedPaths.length,
+      inScope: input.inScope.length,
+      outOfScope: input.outOfScope,
+      verifiable: input.verifiable,
+    },
+  };
+}
+
 /**
  * Changes service — the coupling of the D1 registry with the per-repo
  * coordinator. Declaring a change registers it, then asks the coordinator for
@@ -78,7 +120,14 @@ export function changesService(env: Env) {
     async detail(id: string) {
       const [change] = await repo.findById(id);
       if (!change) throw AppError.notFound("not found");
-      return { change: { ...change, scope: JSON.parse(change.scope) as Scope } };
+      const reviewRows = await repo.listReviews(id);
+      return {
+        change: { ...change, scope: JSON.parse(change.scope) as Scope },
+        reviews: reviewRows.map((r) => ({
+          ...r,
+          signals: JSON.parse(r.signals) as Tier0Signals,
+        })),
+      };
     },
 
     /**
@@ -122,6 +171,19 @@ export function changesService(env: Env) {
 
       await repo.setHead(id, input.headCommit, status);
 
+      // Every push produces a review record — tier-0 deterministic verification.
+      const review = tier0Review({ changedPaths, inScope, outOfScope, verifiable });
+      const reviewId = crypto.randomUUID();
+      const reviewedAt = Date.now();
+      await repo.insertReview({
+        id: reviewId,
+        changeId: id,
+        tier: 0,
+        verdict: review.verdict,
+        signals: JSON.stringify(review.signals),
+        createdAt: reviewedAt,
+      });
+
       return {
         change: {
           id,
@@ -136,7 +198,62 @@ export function changesService(env: Env) {
           inScope,
           outOfScope,
         },
+        review: {
+          id: reviewId,
+          changeId: id,
+          tier: 0,
+          verdict: review.verdict,
+          signals: review.signals,
+          createdAt: reviewedAt,
+        },
       };
+    },
+
+    /**
+     * Promote a validated change — the reintegration gate. Promotion is allowed
+     * only when the tier-0 review passed (status `validated`): a conflicted
+     * change fails closed, and an unverifiable one is held for review. The
+     * runner performs the actual git merge with its lease-scoped token and
+     * reports the resulting commit, which is recorded here.
+     */
+    async promote(
+      id: string,
+      input: { mergeCommit?: string; ref?: string },
+      actor?: Actor,
+    ) {
+      const [change] = await repo.findById(id);
+      if (!change) throw AppError.notFound("not found");
+      requireOwnership(actor, change.createdBy);
+
+      const ref = input.ref ?? change.branch;
+
+      if (change.status === "merged") {
+        return {
+          change: { id, status: "merged", ref, mergeCommit: change.mergedCommit },
+          mergeCommit: change.mergedCommit,
+        };
+      }
+      if (change.status === "conflicted") {
+        throw AppError.conflict(
+          "change failed review: paths outside the declared scope",
+          "conflicted",
+        );
+      }
+      if (change.status === "pushed") {
+        throw AppError.conflict(
+          "change needs review before it can be promoted",
+          "needs_review",
+        );
+      }
+      if (change.status !== "validated") {
+        throw AppError.conflict("change has no validated push to promote", "not_validated");
+      }
+
+      const mergeCommit = input.mergeCommit ?? change.headCommit ?? null;
+      await repo.setMerged(id, mergeCommit, Date.now());
+      await coordinatorFor(env, change.repoName).release(id);
+
+      return { change: { id, status: "merged", ref, mergeCommit }, mergeCommit };
     },
 
     /**

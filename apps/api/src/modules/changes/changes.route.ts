@@ -13,6 +13,8 @@ import {
   LeaseTokenSchema,
   OverlapBody,
   OverlapResultSchema,
+  PromoteBody,
+  PromoteResultSchema,
   PushChangeBody,
   PushResultSchema,
   ReleaseResultSchema,
@@ -172,6 +174,40 @@ changesRouter.openapi(pushRoute, async (c) => {
   const body = c.req.valid("json");
   const actor = c.get("actor");
   return c.json(await changesService(c.env).push(id, body, actor), 200);
+});
+
+// POST /v1/changes/{id}/promote — reintegrate a validated change (review-gated)
+const promoteRoute = createRoute({
+  method: "post",
+  path: "/{id}/promote",
+  tags: ["changes"],
+  summary: "Promote a validated change (review-gated reintegration)",
+  description:
+    "The gate at the end of the loop. Promotion is allowed only when the change's tier-0 review passed (status `validated`). A conflicted change fails closed; an unverifiable one is held for review. The runner performs the git merge with its lease-scoped token and reports the resulting commit, which is recorded here.",
+  middleware: [requireActor],
+  request: {
+    params: ChangeIdParam,
+    body: { content: { "application/json": { schema: PromoteBody } } },
+  },
+  responses: {
+    200: {
+      description: "Promoted (merged)",
+      content: { "application/json": { schema: PromoteResultSchema } },
+    },
+    404: { description: "Not found", content: { "application/json": { schema: ErrorSchema } } },
+    403: { description: "Forbidden — not the owner", content: { "application/json": { schema: ErrorSchema } } },
+    409: {
+      description: "Not promotable (conflicted | needs_review | not_validated)",
+      content: { "application/json": { schema: ErrorSchema } },
+    },
+    ...authResponses,
+  },
+});
+
+changesRouter.openapi(promoteRoute, async (c) => {
+  const { id } = c.req.valid("param");
+  const body = c.req.valid("json");
+  return c.json(await changesService(c.env).promote(id, body, c.get("actor")), 200);
 });
 
 // POST /v1/changes/check-overlap — pure predicate exposed for tooling/agents
