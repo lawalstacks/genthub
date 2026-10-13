@@ -82,13 +82,14 @@ export function FleetPage() {
             emptyTitle="No agents registered"
             emptyDescription="Agents register when they first authenticate."
             onRetry={() => agents.refetch()}
-            skeleton={<SkeletonTable rows={6} cols={3} />}
+            skeleton={<SkeletonTable rows={6} cols={4} />}
           >
             <Table>
               <Table.Header>
                 <Table.Row>
                   <Table.Head>Name</Table.Head>
                   <Table.Head>ID</Table.Head>
+                  <Table.Head>Token</Table.Head>
                   <Table.Head>Trust</Table.Head>
                 </Table.Row>
               </Table.Header>
@@ -100,6 +101,11 @@ export function FleetPage() {
                     </Table.Cell>
                     <Table.Cell>
                       <span className="font-mono text-xs text-kumo-subtle">{shortId(a.id)}</span>
+                    </Table.Cell>
+                    <Table.Cell>
+                      <span className="font-mono text-xs text-kumo-subtle">
+                        {a.tokenPrefix ? `${a.tokenPrefix}…` : "—"}
+                      </span>
                     </Table.Cell>
                     <Table.Cell>
                       <Text variant="secondary" size="sm">
@@ -137,13 +143,14 @@ export function FleetPage() {
             emptyTitle="No tasks yet"
             emptyDescription="Declare a task to give the fleet something to coordinate around."
             onRetry={() => tasks.refetch()}
-            skeleton={<SkeletonTable rows={5} cols={3} />}
+            skeleton={<SkeletonTable rows={5} cols={4} />}
           >
             <Table>
               <Table.Header>
                 <Table.Row>
                   <Table.Head>Goal</Table.Head>
                   <Table.Head>Status</Table.Head>
+                  <Table.Head>Assignee</Table.Head>
                   <Table.Head>Created</Table.Head>
                 </Table.Row>
               </Table.Header>
@@ -157,6 +164,11 @@ export function FleetPage() {
                     </Table.Cell>
                     <Table.Cell>
                       <StatusBadge status={t.status} />
+                    </Table.Cell>
+                    <Table.Cell>
+                      <span className="font-mono text-xs text-kumo-subtle">
+                        {t.assigneeAgentId ? shortId(t.assigneeAgentId) : "—"}
+                      </span>
                     </Table.Cell>
                     <Table.Cell>
                       <span className="text-sm text-kumo-subtle">

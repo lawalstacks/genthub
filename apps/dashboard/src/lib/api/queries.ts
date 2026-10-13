@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { LIVE_MS, useLive } from "../live";
 import { apiFetch, qs } from "./client";
 import type {
+  Activity,
   Agent,
   Change,
   Health,
@@ -29,6 +30,9 @@ export const queryKeys = {
   events: (repo: string, limit = 50) => ["events", repo, limit] as const,
   /** Prefix for the events cache regardless of limit — used for invalidation. */
   eventsRoot: (repo: string) => ["events", repo] as const,
+  activity: (repo?: string, limit = 50) => ["activity", repo ?? "*", limit] as const,
+  /** Prefix for the activity cache regardless of limit — used for invalidation. */
+  activityRoot: (repo?: string) => ["activity", repo ?? "*"] as const,
   /** Content read surface — keyed by repo + path so navigation caches cleanly. */
   repo: (name: string) => ["repo", name] as const,
   repoTree: (name: string, path: string, ref?: string) =>
@@ -111,6 +115,22 @@ export function useEvents(repo: string, limit = 50) {
   return useQuery({
     queryKey: queryKeys.events(repo, limit),
     queryFn: () => apiFetch<LeaseEvents>(`/leases/events${qs({ repo, limit })}`),
+    enabled: Boolean(repo),
+    refetchInterval: intervalMs,
+  });
+}
+
+/**
+ * Recent agent work activity for a repo (public). This is the high-frequency
+ * layer under coordination: the steps agents report while they work, distinct
+ * from the coordinator's lease decisions.
+ */
+export function useActivity(repo?: string, limit = 50) {
+  const { intervalMs } = useLive();
+  return useQuery({
+    queryKey: queryKeys.activity(repo, limit),
+    queryFn: () =>
+      apiFetch<{ activity: Activity[] }>(`/activity${qs({ repo, limit })}`).then((r) => r.activity),
     enabled: Boolean(repo),
     refetchInterval: intervalMs,
   });

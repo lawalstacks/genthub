@@ -39,6 +39,8 @@ export interface Task {
   baselineRepo: string | null;
   baselineCommit: string | null;
   status: string;
+  /** Agent this task is assigned to, if any. */
+  assigneeAgentId?: string | null;
   createdAt: number;
 }
 
@@ -99,6 +101,26 @@ export interface Agent {
   id: string;
   name: string;
   trustTier: number;
+  /** First bytes of the agent's token, for recognition (the secret is never returned). */
+  tokenPrefix?: string | null;
+  createdAt: number;
+}
+
+export type ActivityKind = "change" | "task" | "agent";
+
+/**
+ * A single step in the high-frequency work log — the layer *under* coordination.
+ * Coarse milestones also arrive live on the WebSocket bus.
+ */
+export interface Activity {
+  id: string;
+  repoName: string | null;
+  changeId: string | null;
+  agentId: string | null;
+  kind: ActivityKind;
+  type: string;
+  message: string | null;
+  detail: unknown;
   createdAt: number;
 }
 

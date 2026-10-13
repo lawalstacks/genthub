@@ -8,7 +8,7 @@ import {
 } from "@phosphor-icons/react";
 import type { EChartsCoreOption } from "echarts/core";
 import { useRepo } from "../../lib/repo-context";
-import { useAgents, useChanges, useEvents, useLeases, useTasks } from "../../lib/api/queries";
+import { useAgents, useActivity, useChanges, useEvents, useLeases, useTasks } from "../../lib/api/queries";
 import { relativeTime, scopeLabel, shortId } from "../../lib/format";
 import { useTheme } from "../../lib/theme";
 import type { CoordinatorEvent } from "../../lib/api/types";
@@ -19,7 +19,7 @@ import { ViewAllLink } from "../../components/ui/ViewAllLink";
 import { SkeletonBlock, SkeletonStatCard, SkeletonTable } from "../../components/ui/Skeleton";
 import { routes } from "../../components/layout/nav";
 import { AsyncBoundary } from "../../components/ui/AsyncBoundary";
-import { EventBadge } from "../../components/ui/StatusBadge";
+import { EventBadge, ActivityBadge } from "../../components/ui/StatusBadge";
 import { EChart } from "../../components/charts/EChart";
 import { QuickActions } from "./QuickActions";
 
@@ -48,6 +48,7 @@ export function OverviewPage() {
   const { repo } = useRepo();
   const leases = useLeases(repo);
   const events = useEvents(repo, 100);
+  const activity = useActivity(repo, 40);
   const tasks = useTasks();
   const changes = useChanges(repo);
   const agents = useAgents();
@@ -56,6 +57,7 @@ export function OverviewPage() {
   const activeLeases = leases.data?.leases ?? [];
   const stats = leases.data?.stats ?? { active: 0, granted: 0, denied: 0, expired: 0 };
   const eventList = events.data?.events ?? [];
+  const activityList = activity.data ?? [];
   const dark = resolved === "dark";
   // First paint renders skeletons shaped like the real layout (stat grid + panels).
   const loading = leases.isLoading && leases.data === undefined;
@@ -289,6 +291,58 @@ export function OverviewPage() {
                       <span className="text-sm text-kumo-subtle">
                         {relativeTime(l.expiresAt)}
                       </span>
+                    </Table.Cell>
+                  </Table.Row>
+                ))}
+              </Table.Body>
+            </Table>
+          </AsyncBoundary>
+        </SectionCard>
+      </div>
+
+      <div className="mt-6">
+        <SectionCard
+          title="Work activity"
+          description="What agents are doing right now — the steps under coordination."
+          contentClassName="p-0"
+        >
+          <AsyncBoundary
+            isLoading={activity.isLoading}
+            isError={activity.isError}
+            error={activity.error}
+            isEmpty={!!activity.data && activityList.length === 0}
+            emptyTitle="No work reported yet"
+            emptyDescription="Activity appears here as agents report their progress."
+            onRetry={() => activity.refetch()}
+            skeleton={<SkeletonTable rows={6} cols={4} />}
+          >
+            <Table>
+              <Table.Header>
+                <Table.Row>
+                  <Table.Head>Agent</Table.Head>
+                  <Table.Head>Step</Table.Head>
+                  <Table.Head>Activity</Table.Head>
+                  <Table.Head>When</Table.Head>
+                </Table.Row>
+              </Table.Header>
+              <Table.Body>
+                {activityList.slice(0, 12).map((a) => (
+                  <Table.Row key={a.id}>
+                    <Table.Cell>
+                      <span className="font-mono text-xs text-kumo-subtle">
+                        {a.agentId ? shortId(a.agentId) : "—"}
+                      </span>
+                    </Table.Cell>
+                    <Table.Cell>
+                      <ActivityBadge type={a.type} />
+                    </Table.Cell>
+                    <Table.Cell>
+                      <Text size="sm" truncate>
+                        {a.message ?? a.changeId ?? "—"}
+                      </Text>
+                    </Table.Cell>
+                    <Table.Cell>
+                      <span className="text-sm text-kumo-subtle">{relativeTime(a.createdAt)}</span>
                     </Table.Cell>
                   </Table.Row>
                 ))}
