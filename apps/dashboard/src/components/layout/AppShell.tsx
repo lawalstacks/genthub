@@ -1,6 +1,13 @@
-import { Badge, PoweredByCloudflare, RefreshButton, Sidebar, Switch } from "@cloudflare/kumo";
-import { StackIcon } from "@phosphor-icons/react";
-import { useIsFetching, useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
+import {
+  Badge,
+  Button,
+  PoweredByCloudflare,
+  RefreshButton,
+  Sidebar,
+} from "@cloudflare/kumo";
+import { BroadcastIcon, StackIcon } from "@phosphor-icons/react";
+import { useQueryClient } from "@tanstack/react-query";
 import { Outlet, useLocation, useNavigate } from "react-router-dom";
 import { NAV } from "./nav";
 import { ApiStatus } from "./ApiStatus";
@@ -24,7 +31,18 @@ export function AppShell() {
   useRepoStream();
 
   const queryClient = useQueryClient();
-  const isFetching = useIsFetching() > 0;
+  const [refreshing, setRefreshing] = useState(false);
+
+  // Only spin on an explicit refresh — not on every background refetch, which
+  // would make the button look like a perpetual "live" indicator.
+  const refresh = async () => {
+    setRefreshing(true);
+    try {
+      await queryClient.invalidateQueries();
+    } finally {
+      setRefreshing(false);
+    }
+  };
 
   return (
     <Sidebar.Provider className="h-screen" defaultOpen collapsible="icon">
@@ -60,23 +78,22 @@ export function AppShell() {
         </Sidebar.Content>
 
         {/*
-          Collapse control + Cloudflare badge live on the sidebar itself. Kumo's
-          Sidebar.Footer is a fixed `h-12 ... overflow-hidden` row, which clips
-          anything taller than one line — so we let it auto-size and stack.
+          Collapse control + Cloudflare badge sit on one row. Kumo's Footer is a
+          fixed `h-12 ... overflow-hidden` row, so we let it auto-size; the badge
+          is compacted so it and the trigger fit side by side at 260px.
         */}
-        <Sidebar.Footer className="h-auto flex-col gap-2 py-2.5">
-          <div className="group-data-[state=collapsed]/sidebar:hidden">
-            <PoweredByCloudflare />
-          </div>
-          <Sidebar.Trigger />
+        <Sidebar.Footer className="h-auto items-center justify-between gap-2 px-3 py-2 group-data-[state=collapsed]/sidebar:justify-center">
+          <PoweredByCloudflare className="min-w-0 px-2 py-1.5 text-xs group-data-[state=collapsed]/sidebar:hidden" />
+          <Sidebar.Trigger className="shrink-0" />
         </Sidebar.Footer>
       </Sidebar>
       <Sidebar.Rail />
 
       <main className="flex min-w-0 flex-1 flex-col bg-kumo-canvas">
-        <header className="flex items-center gap-3 border-b border-kumo-hairline px-4 py-2.5">
+        <header className="flex h-14 shrink-0 items-center gap-3 border-b border-kumo-hairline px-4">
           <RepoPicker />
-          <div className="ml-auto flex items-center gap-2">
+          <CommandMenu />
+          <div className="ml-auto flex items-center gap-1.5">
             {health.data ? (
               <span className="hidden text-xs text-kumo-subtle sm:inline">
                 v{health.data.version}
@@ -84,20 +101,28 @@ export function AppShell() {
             ) : null}
             <ApiStatus />
             <LiveStatus />
-            <div className="hidden sm:flex">
-              <Switch
-                size="sm"
-                label="Live"
-                checked={autoRefresh}
-                onCheckedChange={setAutoRefresh}
-              />
-            </div>
+            <Button
+              variant="ghost"
+              shape="square"
+              size="sm"
+              aria-label={autoRefresh ? "Pause live updates" : "Resume live updates"}
+              title={autoRefresh ? "Pause live updates" : "Resume live updates"}
+              onClick={() => setAutoRefresh(!autoRefresh)}
+              icon={
+                <BroadcastIcon
+                  size={15}
+                  weight={autoRefresh ? "fill" : "regular"}
+                  className={autoRefresh ? "text-kumo-brand" : undefined}
+                />
+              }
+            />
             <RefreshButton
               aria-label="Refresh data"
-              loading={isFetching}
-              onClick={() => queryClient.invalidateQueries()}
+              title="Refresh data"
+              size="sm"
+              loading={refreshing}
+              onClick={refresh}
             />
-            <CommandMenu />
             <ThemeToggle />
             <UserMenu />
           </div>

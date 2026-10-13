@@ -36,14 +36,14 @@ export function ThemeToggle() {
                 aria-label={`${label} theme`}
                 onClick={() => setMode(value)}
                 className={cn(
-                  "flex size-7 items-center justify-center rounded-full outline-none transition-colors",
+                  "flex size-6.5 items-center justify-center rounded-full outline-none transition-colors",
                   "focus-visible:ring-2 focus-visible:ring-kumo-brand",
                   active
                     ? "bg-kumo-base text-kumo-strong shadow-sm"
                     : "text-kumo-subtle hover:text-kumo-default",
                 )}
               >
-                <OptionIcon size={15} weight={active ? "fill" : "regular"} />
+                <OptionIcon size={14} weight={active ? "fill" : "regular"} />
               </button>
             }
           />

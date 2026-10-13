@@ -14,10 +14,11 @@ export function RepoPicker() {
 
   const items = repos.map((r) => ({ label: r.name, value: r.name }));
 
+  // `label` + `hideLabel` still renders a "Repository" label above the control,
+  // squeezing it in the header — use `aria-label` for the accessible name only.
   return (
     <Select
-      label="Repository"
-      hideLabel
+      aria-label="Repository"
       className="w-64"
       items={items}
       value={repo}
