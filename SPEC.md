@@ -476,6 +476,31 @@ location and key custody differ.
 the break-glass admin token. BYOK becomes real when registering an agent issues a scoped
 *agent token* that the runner uses to declare, mint, and push.
 
+### 10.2 The LLM key — what BYOK actually means
+
+BYOK refers to the **model-provider key** (OpenAI/Anthropic/Google, a Workers AI token, or
+an operator-owned AI Gateway token). It authorizes *inference*, and nothing else.
+
+- **Where it lives:** in the runner's own environment — an env var or Worker secret on the
+  operator's machine or their own Worker. It is never sent to, stored by, or proxied
+  through Genthub.
+- **Who coordinates it:** the **runner**, not Genthub. The runner owns provider, model, and
+  routing (which model plans, implements, or reviews), plus retries and budget. Genthub
+  coordinates *work* (repo scope); the runner coordinates *inference*. They meet at exactly
+  one place: the lease.
+- **What Genthub records:** only *metadata* for the why-chain — provider name, model id,
+  gateway, token spend. Never the key, never prompts it did not mint.
+- **Centralizing (optional):** an operator who wants one key, one budget, and one
+  observability point puts **their own** AI Gateway in front and hands runners a gateway
+  token. The gateway is still theirs; Genthub remains keyless.
+- **Self-host managed:** inference can instead use the deployment's own bindings —
+  `env.AI` (Workers AI) or a deployment-held provider/AI-Gateway secret. Public stays
+  BYOK-only.
+
+Consequence for the UI: on the public deployment the Agents form has **no key field** — it
+shows the runner command and stores `provider`/`model` as metadata. A key input appears only
+in a self-host deployment that opts into managed inference.
+
 ---
 
 ## 11. Data Model
