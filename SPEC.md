@@ -173,6 +173,33 @@ demonstrable live, not just described.
 *expensive*. Genthub inverts the cost: **coordination is cheap and up-front; isolation is
 ephemeral and nearly free** (Artifacts repo-per-task).
 
+### 4.1 Where permission actually lives: repos, branches, and scopes
+
+Git has three nouns — repository, branch, region — and so does Genthub, but they enforce
+*different* things. Conflating them is the most common way to misunderstand the model:
+
+| Layer | Unit | What is enforced | Bounded by |
+|---|---|---|---|
+| **Physical** | repository | Artifacts `read`/`write` token, repo-wide, TTL only | the **fork**: an agent's token only opens the agent's own fork |
+| **Target** | branch / ref | which ref a change reintegrates into; protected refs | merge/review/promotion gate (not the token) |
+| **Logical** | region within the repo | the path/symbol/region an agent may claim | `RepoCoordinator` lease + push-time validation |
+
+Two consequences worth stating plainly:
+
+1. **The lease is a reservation on the *merge target*, not on the fork.** Every agent edits
+   its own Artifacts fork freely; two agents only collide when their work is reintegrated
+   onto the same branch. A leased region is therefore a promise about the *merge*, and the
+   coordinator arbitrates the target, not the working copy.
+2. **Artifacts tokens are repo-scoped, never branch-scoped.** `createToken(scope, ttl)`
+   grants whole-repo `read` or `write`. Branch- or path-level *permission* cannot be a token
+   property. It is enforced instead in two honest places: **fork isolation** (a stray write
+   can never touch the baseline) and the **server-side gate** (push validation, review,
+   promotion). Anything stronger — "only trust-tier ≥ 2 may write `main`" — belongs in the
+   coordinator's release policy, not the credential.
+
+`changes.branch` names the *target* ref for a change (default `main`). A fork's own branch
+is the agent's scratch workspace, and it is disposable.
+
 ---
 
 ## 5. Architecture — Seven Layers
