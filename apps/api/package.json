@@ -1,0 +1,28 @@
+{
+  "name": "@genthub/api",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Genthub API worker — Artifacts repo lifecycle + coordination control plane.",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "typecheck": "tsc --noEmit",
+    "types": "wrangler types",
+    "db:generate": "drizzle-kit generate",
+    "db:apply:local": "wrangler d1 migrations apply genthub-db --local",
+    "db:apply:remote": "wrangler d1 migrations apply genthub-db --remote"
+  },
+  "dependencies": {
+    "@genthub/contracts": "workspace:*",
+    "@genthub/core": "workspace:*",
+    "drizzle-orm": "^0.45.2",
+    "hono": "^4.12.29"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20260712.1",
+    "drizzle-kit": "^0.31.10",
+    "typescript": "^5.8.0",
+    "wrangler": "^4.145.0"
+  }
+}

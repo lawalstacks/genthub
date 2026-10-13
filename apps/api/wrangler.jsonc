@@ -1,0 +1,38 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "genthub",
+  "main": "./src/index.ts",
+  "compatibility_date": "2026-07-12",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": true,
+
+  // Cloudflare Artifacts — Git-compatible repos, programmable from a Worker.
+  // Requires Workers Paid plan + Artifacts open beta. The namespace is created
+  // implicitly on first repo create.
+  "artifacts": [
+    {
+      "binding": "ARTIFACTS",
+      "namespace": "genthub"
+    }
+  ],
+
+  // D1 metadata storage — tasks, changes, agents registry.
+  // Create with: wrangler d1 create genthub-db   then paste the id below.
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "genthub-db",
+      "database_id": "REPLACE_WITH_D1_DATABASE_ID",
+      "migrations_dir": "migrations/"
+    }
+  ],
+
+  "vars": {
+    "ENVIRONMENT": "development"
+  },
+
+  "observability": {
+    "enabled": true,
+    "logs": { "enabled": true }
+  }
+}

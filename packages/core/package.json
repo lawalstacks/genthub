@@ -1,0 +1,24 @@
+{
+  "name": "@genthub/core",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Genthub core — pure coordination logic (scope normalization, overlap detection, lease decisions). No I/O.",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "default": "./src/index.ts"
+    }
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@genthub/contracts": "workspace:*"
+  },
+  "devDependencies": {
+    "typescript": "^5.8.0"
+  }
+}

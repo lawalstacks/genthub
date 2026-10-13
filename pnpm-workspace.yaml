@@ -1,0 +1,9 @@
+packages:
+  - 'apps/*'
+  - 'packages/*'
+
+# pnpm 10 blocks postinstall by default; these need their install scripts
+# (esbuild binary, workerd) to run locally and in CI.
+onlyBuiltDependencies:
+  - esbuild
+  - workerd

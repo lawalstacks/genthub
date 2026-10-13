@@ -1,0 +1,23 @@
+{
+  "name": "genthub",
+  "version": "0.1.0",
+  "private": true,
+  "description": "The Git platform for the agentic era — coordination-first, conflict-preventing, context-preserving collaboration on Cloudflare Workers + Artifacts.",
+  "license": "MIT",
+  "scripts": {
+    "dev": "pnpm --filter @genthub/api dev",
+    "deploy": "pnpm --filter @genthub/api deploy",
+    "typecheck": "pnpm -r typecheck",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "types": "pnpm --filter @genthub/api types",
+    "db:generate": "pnpm --filter @genthub/api db:generate",
+    "db:apply:local": "pnpm --filter @genthub/api db:apply:local",
+    "db:apply:remote": "pnpm --filter @genthub/api db:apply:remote",
+    "check": "pnpm typecheck && pnpm test"
+  },
+  "devDependencies": {
+    "typescript": "^5.8.0",
+    "vitest": "^3.2.4"
+  }
+}
