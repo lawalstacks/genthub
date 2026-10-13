@@ -139,6 +139,51 @@ export function changesService(env: Env) {
       };
     },
 
+    /**
+     * Mint the Artifacts **write** token for a leased change.
+     *
+     * This is where coordination becomes authority: a write key is issued
+     * *only* while the change holds a live lease, and its TTL is clamped so the
+     * token can never outlive the lease. No lease → no key.
+     */
+    async mintLeaseToken(id: string, actor?: Actor) {
+      const [change] = await repo.findById(id);
+      if (!change) throw AppError.notFound("not found");
+      requireOwnership(actor, change.createdBy);
+
+      if (change.status !== "leased") {
+        throw AppError.conflict(
+          "change has no active lease to mint a token for",
+          "not_leased",
+        );
+      }
+
+      const lease = await coordinatorFor(env, change.repoName).leaseFor(id);
+      if (!lease) {
+        throw AppError.conflict("lease expired or not held", "not_leased");
+      }
+
+      const ttlSeconds = Math.max(
+        60,
+        Math.min(86_400, Math.ceil((lease.expiresAt - Date.now()) / 1000)),
+      );
+      const minted = await reposRepository(env).mintToken(
+        change.repoName,
+        "write",
+        ttlSeconds,
+      );
+
+      return {
+        changeId: id,
+        repo: change.repoName,
+        scope: "write" as const,
+        ttlSeconds,
+        token: minted.token,
+        expiresAt: minted.expiresAt,
+        leaseExpiresAt: lease.expiresAt,
+      };
+    },
+
     async release(id: string, actor?: Actor) {
       const [change] = await repo.findById(id);
       if (!change) throw AppError.notFound("not found");

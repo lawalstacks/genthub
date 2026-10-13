@@ -284,6 +284,11 @@ type Scope = {
 
 The DO's single-threaded execution makes step 2–3 atomic — no two conflicting grants.
 
+**The lease is also the key.** A change's Artifacts write token is minted through
+`POST /v1/changes/:id/token`, which refuses unless the change is `leased` *and* the
+coordinator still holds a live lease for it. The token TTL is clamped to the lease's
+remaining lifetime, so **write access can never outlive coordination** — no lease, no key.
+
 ### 6.4 Validation (the second layer)
 
 Leases are *predictions*. The agent may stray, or a lease may have been granted while a
@@ -406,6 +411,23 @@ type WhyChain = {
 - **Blast-radius limits**: low-trust agents are capped in scope size and file classes.
 - **Attribution**: every event is signed by agent identity (auditability).
 
+### 10.1 Runners and BYOK
+
+Genthub coordinates and stores; it does not own inference. The intelligence behind an
+agent is a **runner** the operator brings, and credentials are split along the same line:
+
+| Deployment | Inference credential | Where the runner executes |
+|---|---|---|
+| **Public / hosted** | **BYOK only** — the operator's model key (provider, or their AI Gateway / Workers AI token) | the operator: their machine, CI, or their own Worker. The key **never reaches Genthub**. |
+| **Self-host** | **Both** — BYOK *or* managed, using the deployment's own bindings (`env.AI`, an AI Gateway key, provider secrets) | the deployment, via a built-in runner |
+
+The only credential Genthub ever mints is a **scoped, short-TTL Artifacts token**, issued
+through `POST /v1/changes/:id/token` and valid only while a lease is held (§6.3). The
+console therefore exposes an **Agents** surface — identity + trust tier + a *runner
+binding* (External/BYOK vs Managed/self-host) — not a model picker. External bindings show
+a copy-paste run command; the model choice stays inside the operator's runner, because
+that is where their key lives.
+
 ---
 
 ## 11. Data Model
@@ -499,6 +521,7 @@ POST   /v1/changes                         declare intent → atomic lease reque
 GET    /v1/changes                         list changes (filter by repo/status)
 GET    /v1/changes/:id                      change status + canonical scope
 POST   /v1/changes/:id/push                validate the diff vs the lease → validated | conflicted
+POST   /v1/changes/:id/token               mint the scoped write token (leased changes only)
 POST   /v1/changes/:id/release             hand the lease back
 POST   /v1/changes/check-overlap           pure scope-overlap predicate
 GET    /v1/repos /  POST                    list / create Artifacts repos

@@ -99,6 +99,18 @@ export const PushResultSchema = z
   })
   .openapi("PushResult");
 
+export const LeaseTokenSchema = z
+  .object({
+    changeId: z.string(),
+    repo: z.string(),
+    scope: z.literal("write"),
+    ttlSeconds: z.number(),
+    token: z.string(),
+    expiresAt: z.string(),
+    leaseExpiresAt: z.number(),
+  })
+  .openapi("LeaseToken");
+
 export const LeaseDeniedSchema = z
   .object({
     error: z.string(),

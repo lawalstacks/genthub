@@ -10,6 +10,7 @@ import {
   DeclareChangeBody,
   DeclaredChangeSchema,
   LeaseDeniedSchema,
+  LeaseTokenSchema,
   OverlapBody,
   OverlapResultSchema,
   PushChangeBody,
@@ -113,6 +114,33 @@ changesRouter.openapi(releaseRoute, async (c) => {
   const { id } = c.req.valid("param");
   const actor = c.get("actor");
   return c.json(await changesService(c.env).release(id, actor), 200);
+});
+
+// POST /v1/changes/{id}/token — mint the scoped write token for a leased change
+const tokenRoute = createRoute({
+  method: "post",
+  path: "/{id}/token",
+  tags: ["changes"],
+  summary: "Mint the scoped Artifacts write token for a leased change",
+  description:
+    "Coordination enforces access: a write token is issued only while the change holds a live lease, and its TTL is clamped so it never outlives the lease. No lease, no key.",
+  middleware: [requireActor],
+  request: { params: ChangeIdParam },
+  responses: {
+    200: {
+      description: "Scoped write token",
+      content: { "application/json": { schema: LeaseTokenSchema } },
+    },
+    404: { description: "Not found", content: { "application/json": { schema: ErrorSchema } } },
+    403: { description: "Forbidden — not the owner", content: { "application/json": { schema: ErrorSchema } } },
+    409: { description: "No active lease", content: { "application/json": { schema: ErrorSchema } } },
+    ...authResponses,
+  },
+});
+
+changesRouter.openapi(tokenRoute, async (c) => {
+  const { id } = c.req.valid("param");
+  return c.json(await changesService(c.env).mintLeaseToken(id, c.get("actor")), 200);
 });
 
 // POST /v1/changes/{id}/push — record a head commit and validate the diff
