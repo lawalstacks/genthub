@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { Badge, Banner, Button, Select, Table, Text } from "@cloudflare/kumo";
+import { CodeHighlighted } from "@cloudflare/kumo/code";
 import {
   ArrowLeftIcon,
   FileIcon,
@@ -20,6 +21,7 @@ import {
   useRepoTree,
 } from "../../lib/api/queries";
 import { relativeTime, shortId } from "../../lib/format";
+import { languageForPath } from "../../lib/lang";
 import type { RepoBlob, RepoEntry, TreeEntry } from "../../lib/api/types";
 import { PageHeader } from "../../components/ui/PageHeader";
 import { SectionCard } from "../../components/ui/SectionCard";
@@ -541,16 +543,24 @@ export function RepoDetailPage() {
   );
 }
 
-/** Blob body — inline text, or a notice for binary / oversized files. */
+/** Blob body — a syntax-highlighted code view, or a notice for binary / oversized files. */
 function BlobView({ blob }: { blob: RepoBlob }) {
+  const lang = languageForPath(blob.path, blob.mime);
+  const lineCount = blob.content ? blob.content.split("\n").length : 0;
+
   return (
     <div>
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-kumo-hairline px-4 py-2">
+      <div className="sticky top-0 z-10 flex flex-wrap items-center justify-between gap-2 border-b border-kumo-hairline bg-kumo-base px-4 py-2">
         <div className="flex min-w-0 items-center gap-2">
           <span className="truncate font-mono text-xs text-kumo-strong">{blob.path}</span>
           <Badge variant="secondary">{formatBytes(blob.size)}</Badge>
+          {!blob.binary && lineCount > 0 ? (
+            <Badge variant="secondary">
+              {lineCount} {lineCount === 1 ? "line" : "lines"}
+            </Badge>
+          ) : null}
         </div>
-        <span className="font-mono text-xs text-kumo-subtle">{blob.mime}</span>
+        <span className="font-mono text-xs text-kumo-subtle">{lang ?? blob.mime}</span>
       </div>
 
       {blob.binary ? (
@@ -561,7 +571,7 @@ function BlobView({ blob }: { blob: RepoBlob }) {
             description={`${blob.mime} · ${formatBytes(blob.size)}. Not rendered in the browser.`}
           />
         </div>
-      ) : blob.truncated ? (
+      ) : blob.content === null ? (
         <div className="p-4">
           <Banner
             variant="secondary"
@@ -570,9 +580,15 @@ function BlobView({ blob }: { blob: RepoBlob }) {
           />
         </div>
       ) : (
-        <pre className="max-h-[28rem] overflow-auto px-4 py-3 font-mono text-xs leading-relaxed whitespace-pre text-kumo-strong">
-          {blob.content}
-        </pre>
+        <div className="max-h-[36rem] overflow-auto px-4 py-3">
+          <CodeHighlighted
+            code={blob.content}
+            lang={lang ?? "text"}
+            variant="plain"
+            showLineNumbers
+            showCopyButton
+          />
+        </div>
       )}
     </div>
   );
