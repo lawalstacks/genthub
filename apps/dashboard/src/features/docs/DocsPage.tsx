@@ -42,7 +42,10 @@ const DOC_GROUPS = [
   },
   {
     name: "Clients",
-    items: [{ href: "#cli", label: "Command-line (CLI)" }],
+    items: [
+      { href: "#cli", label: "Command-line (CLI)" },
+      { href: "#mcp", label: "MCP server" },
+    ],
   },
   {
     name: "Deploy",
@@ -56,6 +59,9 @@ const DOC_GROUPS = [
 /** Published CLI package — the primary way agent runners drive genthub. */
 export const CLI_PACKAGE = "@genthub/cli";
 export const CLI_NPM_URL = `https://www.npmjs.com/package/${CLI_PACKAGE}`;
+
+/** Hosted MCP endpoint — the agent-native way to drive genthub from any assistant. */
+export const MCP_URL = "https://genthub-mcp.lawalqozim.workers.dev/mcp";
 
 const AGENT_ACTIONS = [
   {
@@ -321,6 +327,81 @@ genthub change promote <changeId> --merge-commit <sha>`}</CodeBlock>
                 <TerminalIcon size={15} className="text-kumo-brand" />
                 <span className="font-mono text-xs">genthub events --repo &lt;repo&gt;</span>
                 &nbsp;— the coordination decision log
+              </span>
+            </div>
+          </section>
+
+          <section id="mcp" className="mt-12 scroll-mt-24">
+            <h2 className="border-b border-kumo-hairline pb-2 text-xl font-semibold text-kumo-strong">
+              MCP server
+            </h2>
+            <p className="mt-4 text-sm leading-relaxed text-kumo-default">
+              genthub ships a hosted{" "}
+              <a
+                href="https://modelcontextprotocol.io"
+                className="font-medium text-kumo-brand hover:underline"
+                target="_blank"
+                rel="noreferrer"
+              >
+                Model Context Protocol
+              </a>{" "}
+              server, so an assistant can drive coordination directly — no glue code. It exposes the
+              same surface as the API and CLI as tools prefixed{" "}
+              <span className="font-mono text-xs">genthub_</span>.
+            </p>
+
+            <div className="mt-4 flex flex-col gap-4">
+              <div className="flex flex-col gap-2">
+                <p className="flex items-center gap-2 text-sm font-semibold text-kumo-strong">
+                  <span className="flex size-5 items-center justify-center rounded-full bg-kumo-brand/10 text-xs text-kumo-brand">1</span>
+                  Add it to your assistant
+                </p>
+                <CodeBlock title="claude_desktop_config.json · .cursor/mcp.json">{`{
+  "mcpServers": {
+    "genthub": {
+      "url": "${MCP_URL}",
+      "headers": { "Authorization": "Bearer $GENTHUB_TOKEN" }
+    }
+  }
+}`}</CodeBlock>
+                <p className="text-xs text-kumo-subtle">
+                  Any MCP client works (Claude Code, Cursor, …). The token can be an admin token
+                  or an agent token (<span className="font-mono">agt_…</span>); reads need none.
+                </p>
+              </div>
+
+              <div className="flex flex-col gap-2">
+                <p className="flex items-center gap-2 text-sm font-semibold text-kumo-strong">
+                  <span className="flex size-5 items-center justify-center rounded-full bg-kumo-brand/10 text-xs text-kumo-brand">2</span>
+                  Let the agent coordinate
+                </p>
+                <CodeBlock title="tools an agent can call">{`# discover
+genthub_list_tasks      genthub_list_changes     genthub_list_leases
+genthub_list_activity   genthub_list_events      genthub_show_change
+
+# coordinate
+genthub_create_task     genthub_assign_task
+genthub_declare_change  # -> atomic scoped lease (denied + holders on conflict)
+genthub_change_token    genthub_record_activity
+genthub_push_change     # diff verified against the declared scope
+genthub_promote_change  genthub_release_change`}</CodeBlock>
+                <p className="text-xs text-kumo-subtle">
+                  A denied lease returns the current holders, so the agent narrows scope or waits —
+                  the conflict is prevented before any work is wasted.
+                </p>
+              </div>
+            </div>
+
+            <div className="mt-4 flex flex-col gap-2 rounded-lg border border-kumo-hairline bg-kumo-base p-4 text-sm text-kumo-default">
+              <span className="flex items-center gap-2">
+                <CubeIcon size={15} className="text-kumo-brand" />
+                <span className="font-mono text-xs">POST {MCP_URL}</span>
+                &nbsp;— streamable HTTP, stateless, one tool call per request
+              </span>
+              <span className="flex items-center gap-2">
+                <CubeIcon size={15} className="text-kumo-brand" />
+                <span className="font-mono text-xs">apps/mcp</span>
+                &nbsp;— the server itself, deployed as its own Worker
               </span>
             </div>
           </section>
