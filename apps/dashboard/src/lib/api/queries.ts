@@ -8,6 +8,8 @@ import type {
   LeaseEvents,
   LeaseList,
   RepoBlob,
+  RepoCommitDetail,
+  RepoEntries,
   RepoHistory,
   RepoInfo,
   RepoSummary,
@@ -28,9 +30,13 @@ export const queryKeys = {
   eventsRoot: (repo: string) => ["events", repo] as const,
   /** Content read surface — keyed by repo + path so navigation caches cleanly. */
   repo: (name: string) => ["repo", name] as const,
-  repoTree: (name: string, path: string) => ["repo", name, "tree", path] as const,
-  repoBlob: (name: string, path: string) => ["repo", name, "blob", path] as const,
+  repoTree: (name: string, path: string, ref?: string) =>
+    ["repo", name, "tree", ref ?? "", path] as const,
+  repoBlob: (name: string, path: string, ref?: string) =>
+    ["repo", name, "blob", ref ?? "", path] as const,
   repoLog: (name: string, limit: number) => ["repo", name, "log", limit] as const,
+  repoEntries: (name: string) => ["repo", name, "entries"] as const,
+  repoCommit: (name: string, hash: string) => ["repo", name, "commit", hash] as const,
 };
 
 /** Repo content is immutable per ref — no live polling; cache generously. */
@@ -117,20 +123,30 @@ export function useRepo(name: string) {
   });
 }
 
-export function useRepoTree(name: string, path: string) {
+export function useRepoTree(name: string, path: string, ref?: string) {
   return useQuery({
-    queryKey: queryKeys.repoTree(name, path),
-    queryFn: () => apiFetch<RepoTree>(`/repos/${name}/tree${qs({ path })}`),
+    queryKey: queryKeys.repoTree(name, path, ref),
+    queryFn: () => apiFetch<RepoTree>(`/repos/${name}/tree${qs({ path, ref })}`),
     enabled: Boolean(name),
     staleTime: CONTENT_STALE_MS,
   });
 }
 
-export function useRepoBlob(name: string, path: string | null) {
+export function useRepoBlob(name: string, path: string | null, ref?: string) {
   return useQuery({
-    queryKey: queryKeys.repoBlob(name, path ?? ""),
-    queryFn: () => apiFetch<RepoBlob>(`/repos/${name}/blob${qs({ path })}`),
+    queryKey: queryKeys.repoBlob(name, path ?? "", ref),
+    queryFn: () => apiFetch<RepoBlob>(`/repos/${name}/blob${qs({ path, ref })}`),
     enabled: Boolean(name) && Boolean(path),
+    staleTime: CONTENT_STALE_MS,
+  });
+}
+
+/** Repo-wide flat path list — only fetched once the file finder is opened. */
+export function useRepoEntries(name: string, enabled: boolean) {
+  return useQuery({
+    queryKey: queryKeys.repoEntries(name),
+    queryFn: () => apiFetch<RepoEntries>(`/repos/${name}/entries`),
+    enabled: Boolean(name) && enabled,
     staleTime: CONTENT_STALE_MS,
   });
 }
@@ -140,6 +156,16 @@ export function useRepoLog(name: string, limit = 20) {
     queryKey: queryKeys.repoLog(name, limit),
     queryFn: () => apiFetch<RepoHistory>(`/repos/${name}/log${qs({ limit })}`),
     enabled: Boolean(name),
+    staleTime: CONTENT_STALE_MS,
+  });
+}
+
+/** A single commit's metadata + changed files — fetched only when opened. */
+export function useRepoCommit(name: string, hash: string | null) {
+  return useQuery({
+    queryKey: queryKeys.repoCommit(name, hash ?? ""),
+    queryFn: () => apiFetch<RepoCommitDetail>(`/repos/${name}/commits/${hash}`),
+    enabled: Boolean(name) && Boolean(hash),
     staleTime: CONTENT_STALE_MS,
   });
 }

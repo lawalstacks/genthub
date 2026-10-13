@@ -6,21 +6,31 @@ import {
   CodeBlock,
   Collapsible,
   Dialog,
+  Field,
+  Input,
   Select,
   Table,
   Text,
 } from "@cloudflare/kumo";
+import { PlusIcon } from "@phosphor-icons/react";
 import { useRepo } from "../../lib/repo-context";
 import { useChanges } from "../../lib/api/queries";
+import {
+  useMintChangeToken,
+  usePromoteChange,
+  usePushChange,
+  useReleaseChange,
+} from "../../lib/api/mutations";
 import { relativeTime, scopeLabel, shortId, toMs } from "../../lib/format";
 import { usePaged } from "../../lib/usePaged";
-import type { Change } from "../../lib/api/types";
+import type { Change, PushValidation, ReviewSignals } from "../../lib/api/types";
 import { PageHeader } from "../../components/ui/PageHeader";
 import { SectionCard } from "../../components/ui/SectionCard";
 import { AsyncBoundary } from "../../components/ui/AsyncBoundary";
 import { TablePagination } from "../../components/ui/TablePagination";
 import { StatusBadge } from "../../components/ui/StatusBadge";
 import { SkeletonTable } from "../../components/ui/Skeleton";
+import { DeclareChangeDialog } from "./DeclareChangeDialog";
 
 const STATUS_OPTIONS = [
   { label: "All statuses", value: "all" },
@@ -33,11 +43,15 @@ const STATUS_OPTIONS = [
   { label: "Abandoned", value: "abandoned" },
 ];
 
+/** Terminal states can't be pushed, promoted, or released any further. */
+const TERMINAL = new Set(["merged", "abandoned"]);
+
 export function ChangesPage() {
   const { repo } = useRepo();
   const [status, setStatus] = useState("all");
   const changes = useChanges(repo, status === "all" ? undefined : status);
   const [selected, setSelected] = useState<Change | null>(null);
+  const [declareOpen, setDeclareOpen] = useState(false);
 
   const list = changes.data ?? [];
   const pages = usePaged(list);
@@ -47,6 +61,11 @@ export function ChangesPage() {
       <PageHeader
         title="Changes"
         description="Proposed edits, their declared scope, and their lifecycle state."
+        actions={
+          <Button size="sm" icon={PlusIcon} onClick={() => setDeclareOpen(true)}>
+            Declare change
+          </Button>
+        }
       />
 
       <SectionCard
@@ -131,50 +150,217 @@ export function ChangesPage() {
         }}
       >
         <Dialog size="lg" className="p-6">
-          {selected ? (
-            <>
-              <Dialog.Title>{selected.intent}</Dialog.Title>
-              <Dialog.Description>
-                <span className="block">
-                  Change <Code code={shortId(selected.id)} /> · {selected.repoName} · branch{" "}
-                  <Code code={selected.branch} />
-                </span>
-              </Dialog.Description>
-
-              <div className="mt-4 space-y-4">
-                <Collapsible.Root defaultOpen>
-                  <Collapsible.DefaultTrigger>Declared scope</Collapsible.DefaultTrigger>
-                  <Collapsible.DefaultPanel>
-                    <CodeBlock code={JSON.stringify(selected.scope, null, 2)} lang="jsonc" />
-                  </Collapsible.DefaultPanel>
-                </Collapsible.Root>
-
-                {selected.headCommit ? (
-                  <div>
-                    <Text variant="secondary" size="sm">
-                      Head commit
-                    </Text>
-                    <div className="mt-1">
-                      <ClipboardText text={selected.headCommit} size="sm" />
-                    </div>
-                  </div>
-                ) : null}
-
-                <div className="flex items-center gap-3">
-                  <StatusBadge status={selected.status} />
-                  <Text variant="secondary" size="sm">
-                    declared {relativeTime(toMs(selected.createdAt))}
-                  </Text>
-                </div>
-              </div>
-
-              <div className="mt-6 flex justify-end">
-                <Dialog.Close render={(p) => <Button {...p}>Close</Button>} />
-              </div>
-            </>
-          ) : null}
+          {selected ? <ChangeDetail key={selected.id} change={selected} /> : null}
         </Dialog>
       </Dialog.Root>
+
+      <DeclareChangeDialog open={declareOpen} onOpenChange={setDeclareOpen} />
+    </>
+  );
+}
+
+/**
+ * The change lifecycle, drivable from the console: record a pushed head (which
+ * runs the tier-0 review), promote to merge, mint the lease-scoped write token,
+ * or release the lease. The server enforces every gate — this just surfaces the
+ * verdicts and the 409s.
+ */
+function ChangeDetail({ change }: { change: Change }) {
+  const mintToken = useMintChangeToken();
+  const release = useReleaseChange();
+  const promote = usePromoteChange();
+  const push = usePushChange();
+
+  const [head, setHead] = useState("");
+  const [token, setToken] = useState<string | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [verdict, setVerdict] = useState<{
+    validation: PushValidation;
+    signals: ReviewSignals;
+  } | null>(null);
+
+  const active = !TERMINAL.has(change.status);
+
+  async function run(fn: () => Promise<string>): Promise<void> {
+    setError(null);
+    setMessage(null);
+    try {
+      setMessage(await fn());
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Action failed");
+    }
+  }
+
+  return (
+    <>
+      <Dialog.Title>{change.intent}</Dialog.Title>
+      <Dialog.Description>
+        <span className="block">
+          Change <Code code={shortId(change.id)} /> · {change.repoName} · branch{" "}
+          <Code code={change.branch} />
+        </span>
+      </Dialog.Description>
+
+      <div className="mt-4 space-y-4">
+        <Collapsible.Root defaultOpen>
+          <Collapsible.DefaultTrigger>Declared scope</Collapsible.DefaultTrigger>
+          <Collapsible.DefaultPanel>
+            <CodeBlock code={JSON.stringify(change.scope, null, 2)} lang="jsonc" />
+          </Collapsible.DefaultPanel>
+        </Collapsible.Root>
+
+        {change.headCommit ? (
+          <div>
+            <Text variant="secondary" size="sm">
+              Head commit
+            </Text>
+            <div className="mt-1">
+              <ClipboardText text={change.headCommit} size="sm" />
+            </div>
+          </div>
+        ) : null}
+
+        <div className="flex items-center gap-3">
+          <StatusBadge status={change.status} />
+          <Text variant="secondary" size="sm">
+            declared {relativeTime(toMs(change.createdAt))}
+          </Text>
+        </div>
+
+        {active ? (
+          <div className="space-y-3 rounded-lg border border-kumo-hairline p-3">
+            <Text size="sm" bold>
+              Actions
+            </Text>
+
+            <form
+              className="flex items-end gap-2"
+              onSubmit={(e) => {
+                e.preventDefault();
+                void run(async () => {
+                  const res = await push.mutateAsync({
+                    id: change.id,
+                    repo: change.repoName,
+                    headCommit: head.trim(),
+                  });
+                  setVerdict({ validation: res.validation, signals: res.review.signals });
+                  return `Head recorded — tier-0 review: ${res.review.verdict}`;
+                });
+              }}
+            >
+              <div className="flex-1">
+                <Field
+                  label="Push head commit"
+                  description="Full SHA that already exists in the repo."
+                >
+                  <Input
+                    value={head}
+                    onChange={(e) => setHead(e.target.value)}
+                    placeholder="40-char commit SHA"
+                    autoComplete="off"
+                  />
+                </Field>
+              </div>
+              <Button
+                type="submit"
+                size="sm"
+                loading={push.isPending}
+                disabled={!head.trim()}
+              >
+                Push
+              </Button>
+            </form>
+
+            {verdict ? (
+              <div className="rounded-md bg-kumo-recessed p-2 text-xs text-kumo-subtle">
+                <span className="font-medium text-kumo-strong">
+                  Changed {verdict.validation.changedPaths.length} · in scope{" "}
+                  {verdict.validation.inScope.length} · out {verdict.validation.outOfScope.length}
+                </span>
+                {verdict.validation.outOfScope.length > 0 ? (
+                  <span className="mt-1 block font-mono">
+                    out: {verdict.validation.outOfScope.join(", ")}
+                  </span>
+                ) : null}
+              </div>
+            ) : null}
+
+            <div className="flex flex-wrap gap-2">
+              <Button
+                size="sm"
+                variant="secondary"
+                loading={mintToken.isPending}
+                onClick={() =>
+                  void run(async () => {
+                    const res = await mintToken.mutateAsync(change.id);
+                    setToken(res.token);
+                    return `Lease token minted (expires ${res.expiresAt}).`;
+                  })
+                }
+              >
+                Mint lease token
+              </Button>
+              <Button
+                size="sm"
+                variant="secondary"
+                loading={release.isPending}
+                onClick={() =>
+                  void run(async () => {
+                    await release.mutateAsync({ id: change.id, repo: change.repoName });
+                    return "Lease released.";
+                  })
+                }
+              >
+                Release lease
+              </Button>
+              <Button
+                size="sm"
+                loading={promote.isPending}
+                onClick={() =>
+                  void run(async () => {
+                    const res = await promote.mutateAsync({
+                      id: change.id,
+                      repo: change.repoName,
+                    });
+                    return res.mergeCommit
+                      ? `Merged as ${res.mergeCommit.slice(0, 12)}.`
+                      : "Promoted.";
+                  })
+                }
+              >
+                Promote
+              </Button>
+            </div>
+
+            {token ? (
+              <div>
+                <Text variant="secondary" size="sm">
+                  Lease write token (shown once)
+                </Text>
+                <div className="mt-1">
+                  <ClipboardText text={token} size="sm" />
+                </div>
+              </div>
+            ) : null}
+
+            {message ? (
+              <Text variant="secondary" size="sm">
+                {message}
+              </Text>
+            ) : null}
+            {error ? (
+              <Text variant="error" size="sm">
+                {error}
+              </Text>
+            ) : null}
+          </div>
+        ) : null}
+      </div>
+
+      <div className="mt-6 flex justify-end">
+        <Dialog.Close render={(p) => <Button {...p}>Close</Button>} />
+      </div>
     </>
   );
 }

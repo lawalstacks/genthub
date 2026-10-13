@@ -42,6 +42,78 @@ async function diffTrees(
   }
 }
 
+/** How a path changed between two trees. */
+export type DiffStatus = "added" | "removed" | "modified";
+
+export interface DiffEntry {
+  path: string;
+  status: DiffStatus;
+}
+
+/** Depth-first enumeration of every blob under a tree, each tagged `status`. */
+async function collectTree(
+  handle: TreeReader,
+  treeHash: string,
+  prefix: string,
+  status: DiffStatus,
+  out: DiffEntry[],
+): Promise<void> {
+  const children = await handle.readTree(treeHash);
+  if (!children) return;
+  for (const e of children) {
+    const path = prefix ? `${prefix}/${e.name}` : e.name;
+    if (e.type === "tree") await collectTree(handle, e.hash, path, status, out);
+    else out.push({ path, status });
+  }
+}
+
+/**
+ * File-level name-status diff between two trees.
+ *
+ * Unlike `diffTrees` (which prunes a whole added/removed subtree to a single
+ * directory path so scope checks can match a declared directory), this expands
+ * added/removed subtrees into individual files, so the console can render a
+ * commit's changed-file list the way GitHub does.
+ */
+async function diffTreeEntries(
+  handle: TreeReader,
+  fromTree: string | null,
+  toTree: string | null,
+  prefix: string,
+  out: DiffEntry[],
+): Promise<void> {
+  const [from, to] = await Promise.all([
+    fromTree ? handle.readTree(fromTree) : Promise.resolve(null),
+    toTree ? handle.readTree(toTree) : Promise.resolve(null),
+  ]);
+  const before = new Map((from ?? []).map((e) => [e.name, e]));
+  const after = new Map((to ?? []).map((e) => [e.name, e]));
+
+  for (const name of new Set([...before.keys(), ...after.keys()])) {
+    const a = before.get(name);
+    const b = after.get(name);
+    const path = prefix ? `${prefix}/${name}` : name;
+    if (a && b && a.hash === b.hash) continue;
+    if (a?.type === "tree" && b?.type === "tree") {
+      await diffTreeEntries(handle, a.hash, b.hash, path, out);
+    } else if (a?.type === "tree") {
+      // A directory was removed, or replaced by a file.
+      await collectTree(handle, a.hash, path, "removed", out);
+      if (b) out.push({ path, status: "added" });
+    } else if (b?.type === "tree") {
+      // A directory was added, or replaced a file.
+      if (a) out.push({ path, status: "removed" });
+      await collectTree(handle, b.hash, path, "added", out);
+    } else if (a && b) {
+      out.push({ path, status: "modified" });
+    } else if (b) {
+      out.push({ path, status: "added" });
+    } else {
+      out.push({ path, status: "removed" });
+    }
+  }
+}
+
 /**
  * Resolve a ref (branch, tag, or commit id) to a commit. `log` resolves any ref
  * to its first-parent history and defaults to HEAD, so it is the single door to
@@ -82,6 +154,17 @@ export function reposRepository(env: Env) {
     findRepository(name: string) {
       const db = drizzle(env.DB);
       return db.select().from(repositories).where(eq(repositories.name, name)).limit(1);
+    },
+
+    /** Drop the D1 ownership mirror for a repo. */
+    forgetRepository(name: string): Promise<unknown> {
+      const db = drizzle(env.DB);
+      return db.delete(repositories).where(eq(repositories.name, name));
+    },
+
+    /** Delete the Artifacts repo (and its tokens). False when it does not exist. */
+    async remove(name: string): Promise<boolean> {
+      return env.ARTIFACTS.delete(name);
     },
 
     async create(
@@ -181,6 +264,48 @@ export function reposRepository(env: Env) {
     },
 
     /**
+     * Flat, recursive listing of every path at a ref — the console's file
+     * finder. Artifacts exposes only immediate tree children, so we walk the
+     * whole tree depth-first. Bounded by `limit` so a pathological repo can't
+     * exhaust the Worker; `truncated` reports when the cap was hit.
+     */
+    async walkTree(
+      repoName: string,
+      ref: string | undefined,
+      limit: number,
+    ): Promise<{
+      commit: ArtifactsCommitMetadata;
+      entries: { path: string; type: ArtifactsTreeEntry["type"] }[];
+      truncated: boolean;
+    } | null> {
+      const handle = await env.ARTIFACTS.get(repoName);
+      const commit = await resolveHead(handle, ref);
+      if (!commit) return null;
+
+      const entries: { path: string; type: ArtifactsTreeEntry["type"] }[] = [];
+      let truncated = false;
+      const walk = async (treeHash: string, prefix: string): Promise<void> => {
+        if (entries.length >= limit) {
+          truncated = true;
+          return;
+        }
+        const children = await handle.readTree(treeHash);
+        if (!children) return;
+        for (const e of children) {
+          if (entries.length >= limit) {
+            truncated = true;
+            return;
+          }
+          const path = prefix ? `${prefix}/${e.name}` : e.name;
+          entries.push({ path, type: e.type });
+          if (e.type === "tree") await walk(e.hash, path);
+        }
+      };
+      await walk(commit.treeHash, "");
+      return { commit, entries, truncated };
+    },
+
+    /**
      * Read a file at a ref. Resolves the ref to a commit first, then reads the
      * blob at that commit (Artifacts' `readFile` accepts a ref, but pinning to
      * the resolved hash keeps a listing and its file read consistent).
@@ -212,6 +337,28 @@ export function reposRepository(env: Env) {
       const out: string[] = [];
       await diffTrees(handle, parent?.treeHash ?? null, commit.treeHash, "", out);
       return out.sort();
+    },
+
+    /**
+     * A single commit plus its file-level name-status diff against its first
+     * parent (null for a root commit). Returns null for an unknown commit.
+     */
+    async commitDiff(
+      repoName: string,
+      hash: string,
+    ): Promise<{
+      commit: ArtifactsCommitMetadata;
+      parent: ArtifactsCommitMetadata | null;
+      changes: DiffEntry[];
+    } | null> {
+      const handle = await env.ARTIFACTS.get(repoName);
+      const commit = await handle.readCommit(hash);
+      if (!commit) return null;
+      const parent = commit.parents[0] ? await handle.readCommit(commit.parents[0]) : null;
+      const changes: DiffEntry[] = [];
+      await diffTreeEntries(handle, parent?.treeHash ?? null, commit.treeHash, "", changes);
+      changes.sort((a, b) => a.path.localeCompare(b.path));
+      return { commit, parent, changes };
     },
   };
 }

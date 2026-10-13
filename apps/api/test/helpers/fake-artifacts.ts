@@ -189,6 +189,10 @@ export class FakeArtifacts {
     return repo;
   }
 
+  async delete(name: string): Promise<boolean> {
+    return this.repos.delete(name);
+  }
+
   /** Seed content into an existing fake repo (test convenience). */
   async seed(name: string, files: Record<string, string | SeededFile>): Promise<FakeRepo> {
     const repo = await this.get(name);

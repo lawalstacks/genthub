@@ -55,6 +55,30 @@ export function reposService(env: Env) {
       }
     },
 
+    /**
+     * Permanently delete a repo. Owner (or admin) only — destructive and not
+     * recoverable, so it is gated on the same ownership rule as writes. The D1
+     * ownership mirror is dropped afterward, best-effort (Artifacts is the
+     * source of truth).
+     */
+    async remove(repoName: string, actor?: Actor): Promise<{ repo: string; deleted: boolean }> {
+      const [row] = await repo.findRepository(repoName);
+      requireOwnership(actor, row?.createdBy ?? null);
+      let deleted: boolean;
+      try {
+        deleted = await repo.remove(repoName);
+      } catch (e) {
+        throw AppError.badRequest((e as Error).message, "repo_delete_failed");
+      }
+      if (!deleted) throw AppError.notFound("repo not found");
+      try {
+        await repo.forgetRepository(repoName);
+      } catch {
+        /* ownership mirror is best-effort */
+      }
+      return { repo: repoName, deleted: true };
+    },
+
     async fork(
       source: string,
       input: { name: string; description?: string },
@@ -163,9 +187,50 @@ export function reposService(env: Env) {
       };
     },
 
+    /** Flat, recursive path listing at a ref — powers the file finder. */
+    async entries(repoName: string, input: { ref?: string }, limit = 5000) {
+      let result: Awaited<ReturnType<typeof repo.walkTree>>;
+      try {
+        result = await repo.walkTree(repoName, input.ref, limit);
+      } catch {
+        throw AppError.notFound("repo not found");
+      }
+      if (!result) throw AppError.notFound("ref not found");
+      return {
+        repo: repoName,
+        ref: input.ref ?? "HEAD",
+        resolvedCommit: result.commit.hash,
+        truncated: result.truncated,
+        entries: result.entries,
+      };
+    },
+
+    /** A single commit plus its file-level diff against its first parent. */
+    async commit(repoName: string, hash: string) {
+      let result: Awaited<ReturnType<typeof repo.commitDiff>>;
+      try {
+        result = await repo.commitDiff(repoName, hash);
+      } catch {
+        throw AppError.notFound("repo not found");
+      }
+      if (!result) throw AppError.notFound("commit not found");
+      return {
+        repo: repoName,
+        commit: {
+          hash: result.commit.hash,
+          treeHash: result.commit.treeHash,
+          message: result.commit.message,
+          author: result.commit.author,
+          committedAt: result.commit.committedAt,
+          parents: result.commit.parents,
+        },
+        parent: result.parent?.hash ?? null,
+        changes: result.changes,
+      };
+    },
+
     /** First-parent commit history at a ref. */
-    async history(repoName: string, input: { ref?: string; limit?: number; offset?: number }) {
-      let commits: Awaited<ReturnType<typeof repo.log>>;
+    async history(repoName: string, input: { ref?: string; limit?: number; offset?: number }) {      let commits: Awaited<ReturnType<typeof repo.log>>;
       try {
         commits = await repo.log(repoName, input);
       } catch {

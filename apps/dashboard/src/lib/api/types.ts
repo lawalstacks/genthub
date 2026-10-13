@@ -168,3 +168,103 @@ export interface RepoHistory {
   ref: string;
   commits: RepoCommit[];
 }
+
+export type RepoChangeStatus = "added" | "removed" | "modified";
+
+export interface RepoChange {
+  path: string;
+  status: RepoChangeStatus;
+}
+
+/** A single commit plus its file-level diff against its first parent. */
+export interface RepoCommitDetail {
+  repo: string;
+  commit: RepoCommit;
+  /** First parent commit hash, or null for a root commit. */
+  parent: string | null;
+  changes: RepoChange[];
+}
+
+/** Flat, recursive path listing for the repo file finder. */
+export interface RepoEntry {
+  path: string;
+  type: TreeEntryType;
+}
+
+export interface RepoEntries {
+  repo: string;
+  ref: string;
+  resolvedCommit: string;
+  truncated: boolean;
+  entries: RepoEntry[];
+}
+
+/** ── Write surface (mutations) ──────────────────────────────────────────── */
+
+export interface MintedRepo {
+  name: string;
+  remote: string;
+  defaultBranch: string;
+  token: string;
+}
+
+export interface MintedToken {
+  repo: string;
+  scope: "read" | "write";
+  ttlSeconds: number;
+  token: string;
+  expiresAt: string;
+}
+
+export interface LeaseToken {
+  changeId: string;
+  repo: string;
+  scope: "write";
+  ttlSeconds: number;
+  token: string;
+  expiresAt: string;
+  leaseExpiresAt: number;
+}
+
+export interface ReviewSignals {
+  tier: number;
+  kind: string;
+  verdict: string;
+  changedFiles: number;
+  inScope: number;
+  outOfScope: string[];
+  verifiable: boolean;
+}
+
+export interface Review {
+  id: string;
+  changeId: string;
+  tier: number;
+  verdict: string;
+  signals: ReviewSignals;
+  createdAt: number;
+}
+
+export interface PushValidation {
+  verified: boolean;
+  source: "declared" | "artifacts";
+  changedPaths: string[];
+  inScope: string[];
+  outOfScope: string[];
+}
+
+export interface PushResult {
+  change: { id: string; status: string; headCommit: string | null; scope: Scope };
+  validation: PushValidation;
+  review: Review;
+}
+
+export interface DeclaredChange {
+  change: { id: string; status: string; scope: Scope };
+  lease: Lease;
+}
+
+export interface PromoteResult {
+  change: { id: string; status: string; ref: string; mergeCommit: string | null };
+  mergeCommit: string | null;
+}

@@ -118,6 +118,44 @@ describe("repos — Artifacts repo lifecycle", () => {
     });
     expect(res.status).toBe(400);
   });
+
+  it("requires auth to delete a repo", async () => {
+    await request("/v1/repos", {
+      method: "POST",
+      headers: adminHeaders(),
+      body: JSON.stringify({ name: "protected-delete" }),
+    });
+    const res = await request("/v1/repos/protected-delete", { method: "DELETE" });
+    expect(res.status).toBe(401);
+  });
+
+  it("deletes a repo and 404s on a second attempt", async () => {
+    await request("/v1/repos", {
+      method: "POST",
+      headers: adminHeaders(),
+      body: JSON.stringify({ name: "delete-me" }),
+    });
+
+    const res = await request("/v1/repos/delete-me", {
+      method: "DELETE",
+      headers: adminHeaders(),
+    });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { repo: string; deleted: boolean };
+    expect(body.repo).toBe("delete-me");
+    expect(body.deleted).toBe(true);
+
+    // Gone from the listing, and a repeat delete is a 404.
+    const list = await request("/v1/repos");
+    const { repos } = (await list.json()) as { repos: Array<{ name: string }> };
+    expect(repos.some((r) => r.name === "delete-me")).toBe(false);
+
+    const again = await request("/v1/repos/delete-me", {
+      method: "DELETE",
+      headers: adminHeaders(),
+    });
+    expect(again.status).toBe(404);
+  });
 });
 
 describe("D1 persistence", () => {

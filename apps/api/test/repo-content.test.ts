@@ -130,4 +130,62 @@ describe("repos — content read surface", () => {
     const res = await request(`/v1/repos/does-not-exist/tree`);
     expect(res.status).toBe(404);
   });
+
+  it("returns a flat recursive listing for the file finder", async () => {
+    const res = await request(`/v1/repos/${REPO}/entries`);
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      entries: Array<{ path: string; type: string }>;
+      truncated: boolean;
+      resolvedCommit: string;
+    };
+
+    const paths = body.entries.map((e) => e.path);
+    expect(paths).toContain("README.md");
+    expect(paths).toContain("src");
+    expect(paths).toContain("src/index.ts");
+    expect(paths).toContain("src/lib");
+    expect(paths).toContain("src/lib/util.ts");
+    expect(paths).toContain("assets/logo.png");
+    expect(body.truncated).toBe(false);
+    expect(body.resolvedCommit).toBe("c".repeat(40));
+
+    const asset = body.entries.find((e) => e.path === "assets/logo.png")!;
+    expect(asset.type).toBe("blob");
+    const dir = body.entries.find((e) => e.path === "src/lib")!;
+    expect(dir.type).toBe("tree");
+  });
+
+  it("404s entries for an unknown repo", async () => {
+    const res = await request(`/v1/repos/does-not-exist/entries`);
+    expect(res.status).toBe(404);
+  });
+
+  it("returns a commit with its file-level changed paths", async () => {
+    const res = await request(`/v1/repos/${REPO}/commits/${"c".repeat(40)}`);
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      commit: { message: string; author: { name: string } };
+      parent: string | null;
+      changes: Array<{ path: string; status: string }>;
+    };
+    expect(body.commit.message).toBe("seed commit");
+    expect(body.commit.author.name).toBe("Seeder");
+    // Root commit — no parent, so every file is an addition.
+    expect(body.parent).toBeNull();
+
+    const statusByPath = new Map(body.changes.map((c) => [c.path, c.status]));
+    expect(statusByPath.get("README.md")).toBe("added");
+    expect(statusByPath.get("src/index.ts")).toBe("added");
+    expect(statusByPath.get("src/lib/util.ts")).toBe("added");
+    expect(statusByPath.get("assets/logo.png")).toBe("added");
+    // Directories are expanded to their files, never listed as paths.
+    expect(statusByPath.has("src")).toBe(false);
+    expect(statusByPath.has("src/lib")).toBe(false);
+  });
+
+  it("404s for an unknown commit", async () => {
+    const res = await request(`/v1/repos/${REPO}/commits/${"a".repeat(40)}`);
+    expect(res.status).toBe(404);
+  });
 });

@@ -4,7 +4,9 @@ import { ErrorSchema, createRouter } from "../../lib/openapi";
 import { reposService } from "./repos.service";
 import {
   BlobQuery,
+  CommitParam,
   CreateRepoBody,
+  EntriesQuery,
   ForkRepoBody,
   HistoryQuery,
   ListReposQuery,
@@ -12,6 +14,9 @@ import {
   MintedRepoSchema,
   MintedTokenSchema,
   RepoBlobSchema,
+  RepoCommitDetailSchema,
+  RepoDeletedSchema,
+  RepoEntriesSchema,
   RepoHistorySchema,
   RepoInfoSchema,
   RepoListSchema,
@@ -73,6 +78,33 @@ reposRouter.openapi(createRoute_, async (c) => {
   const actor = c.get("actor");
   const repo = await reposService(c.env).create(body, createdByOf(actor));
   return c.json(repo, 201);
+});
+
+// DELETE /v1/repos/{name} — permanently delete a repo (owner or admin)
+const deleteRepoRoute = createRoute({
+  method: "delete",
+  path: "/{name}",
+  tags: ["repos"],
+  summary: "Delete a repository",
+  description:
+    "Permanently deletes the Artifacts repo and its tokens. Owner-only (admin break-glass allowed). Irreversible.",
+  middleware: [requireActor],
+  request: { params: RepoNameParam },
+  responses: {
+    200: {
+      description: "Deleted",
+      content: { "application/json": { schema: RepoDeletedSchema } },
+    },
+    401: { description: "Unauthorized", content: { "application/json": { schema: ErrorSchema } } },
+    403: { description: "Forbidden — not the owner", content: { "application/json": { schema: ErrorSchema } } },
+    404: { description: "Not found", content: { "application/json": { schema: ErrorSchema } } },
+  },
+});
+
+reposRouter.openapi(deleteRepoRoute, async (c) => {
+  const { name } = c.req.valid("param");
+  const actor = c.get("actor");
+  return c.json(await reposService(c.env).remove(name, actor), 200);
 });
 
 // POST /v1/repos/{name}/fork — isolate a working copy for an agent
@@ -173,6 +205,55 @@ const treeRoute = createRoute({
 reposRouter.openapi(treeRoute, async (c) => {
   const { name } = c.req.valid("param");
   return c.json(await reposService(c.env).tree(name, c.req.valid("query")), 200);
+});
+
+// GET /v1/repos/{name}/entries — flat recursive paths at a ref (public)
+const entriesRoute = createRoute({
+  method: "get",
+  path: "/{name}/entries",
+  tags: ["repos"],
+  summary: "List every path in a repo at a ref (public)",
+  description:
+    "Flat, recursive listing of all paths (files and directories) at a ref. Bounded by a server-side walk limit; powers the console file finder.",
+  request: { params: RepoNameParam, query: EntriesQuery },
+  responses: {
+    200: { description: "Entries", content: { "application/json": { schema: RepoEntriesSchema } } },
+    404: {
+      description: "Ref or repo not found",
+      content: { "application/json": { schema: ErrorSchema } },
+    },
+  },
+});
+
+reposRouter.openapi(entriesRoute, async (c) => {
+  const { name } = c.req.valid("param");
+  return c.json(await reposService(c.env).entries(name, c.req.valid("query")), 200);
+});
+
+// GET /v1/repos/{name}/commits/{hash} — one commit + its file-level diff (public)
+const commitDetailRoute = createRoute({
+  method: "get",
+  path: "/{name}/commits/{hash}",
+  tags: ["repos"],
+  summary: "Get a commit and its changed files (public)",
+  description:
+    "Returns a commit's metadata and the file-level name-status diff against its first parent — i.e. what changed in this commit.",
+  request: { params: CommitParam },
+  responses: {
+    200: {
+      description: "Commit",
+      content: { "application/json": { schema: RepoCommitDetailSchema } },
+    },
+    404: {
+      description: "Repo or commit not found",
+      content: { "application/json": { schema: ErrorSchema } },
+    },
+  },
+});
+
+reposRouter.openapi(commitDetailRoute, async (c) => {
+  const { name, hash } = c.req.valid("param");
+  return c.json(await reposService(c.env).commit(name, hash), 200);
 });
 
 // GET /v1/repos/{name}/blob — file content at a ref (public)

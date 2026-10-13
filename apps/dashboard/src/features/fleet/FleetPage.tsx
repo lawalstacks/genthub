@@ -1,4 +1,6 @@
-import { Grid, Table, Text } from "@cloudflare/kumo";
+import { useState } from "react";
+import { Button, Grid, Table, Text } from "@cloudflare/kumo";
+import { PlusIcon } from "@phosphor-icons/react";
 import { useAgents, useTasks } from "../../lib/api/queries";
 import { relativeTime, shortId, toMs } from "../../lib/format";
 import { usePaged } from "../../lib/usePaged";
@@ -9,10 +11,14 @@ import { AsyncBoundary } from "../../components/ui/AsyncBoundary";
 import { TablePagination } from "../../components/ui/TablePagination";
 import { StatusBadge } from "../../components/ui/StatusBadge";
 import { SkeletonStatCard, SkeletonTable } from "../../components/ui/Skeleton";
+import { RegisterAgentDialog } from "./RegisterAgentDialog";
+import { CreateTaskDialog } from "./CreateTaskDialog";
 
 export function FleetPage() {
   const agents = useAgents();
   const tasks = useTasks();
+  const [agentOpen, setAgentOpen] = useState(false);
+  const [taskOpen, setTaskOpen] = useState(false);
 
   const agentList = agents.data ?? [];
   const taskList = tasks.data ?? [];
@@ -57,6 +63,16 @@ export function FleetPage() {
           title="Agents"
           description="Everything that can hold a lease."
           contentClassName="p-0"
+          actions={
+            <Button
+              size="sm"
+              variant="secondary"
+              icon={PlusIcon}
+              onClick={() => setAgentOpen(true)}
+            >
+              Register
+            </Button>
+          }
         >
           <AsyncBoundary
             isLoading={agents.isLoading}
@@ -102,6 +118,16 @@ export function FleetPage() {
           title="Tasks"
           description="Goals handed to the fleet."
           contentClassName="p-0"
+          actions={
+            <Button
+              size="sm"
+              variant="secondary"
+              icon={PlusIcon}
+              onClick={() => setTaskOpen(true)}
+            >
+              New task
+            </Button>
+          }
         >
           <AsyncBoundary
             isLoading={tasks.isLoading}
@@ -145,6 +171,9 @@ export function FleetPage() {
           </AsyncBoundary>
         </SectionCard>
       </div>
+
+      <RegisterAgentDialog open={agentOpen} onOpenChange={setAgentOpen} />
+      <CreateTaskDialog open={taskOpen} onOpenChange={setTaskOpen} />
     </>
   );
 }

@@ -21,6 +21,7 @@ import { routes } from "../../components/layout/nav";
 import { AsyncBoundary } from "../../components/ui/AsyncBoundary";
 import { EventBadge } from "../../components/ui/StatusBadge";
 import { EChart } from "../../components/charts/EChart";
+import { QuickActions } from "./QuickActions";
 
 const GRANTED = "#22c55e";
 const DENIED = "#f6821f";
@@ -140,6 +141,8 @@ export function OverviewPage() {
             : "Live coordination state across the fleet."
         }
       />
+
+      <QuickActions />
 
       {loading ? (
         <Grid variant="4up" gap="base">

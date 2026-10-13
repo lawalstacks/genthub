@@ -1,0 +1,131 @@
+import { useState } from "react";
+import { Banner, Button, Dialog, Field, Select, Text, Textarea } from "@cloudflare/kumo";
+import { ClipboardTextIcon } from "@phosphor-icons/react";
+import { useCreateTask } from "../../lib/api/mutations";
+import { useRepos } from "../../lib/api/queries";
+import { useSession } from "../../lib/session";
+
+interface Props {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}
+
+/** Declare a task — the goal the fleet coordinates around. */
+export function CreateTaskDialog({ open, onOpenChange }: Props) {
+  const { user } = useSession();
+  const repos = useRepos();
+  const create = useCreateTask();
+
+  const [goal, setGoal] = useState("");
+  const [baselineRepo, setBaselineRepo] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [done, setDone] = useState(false);
+
+  const repoOptions = [
+    { label: "No baseline repo", value: "" },
+    ...(repos.data ?? []).map((r) => ({ label: r.name, value: r.name })),
+  ];
+
+  function reset() {
+    setGoal("");
+    setBaselineRepo("");
+    setError(null);
+    setDone(false);
+    create.reset();
+  }
+
+  async function submit() {
+    setError(null);
+    try {
+      await create.mutateAsync({
+        goal: goal.trim(),
+        baselineRepo: baselineRepo || undefined,
+      });
+      setDone(true);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not create task");
+    }
+  }
+
+  return (
+    <Dialog.Root
+      open={open}
+      onOpenChange={(next) => {
+        onOpenChange(next);
+        if (!next) reset();
+      }}
+    >
+      <Dialog className="p-6">
+        <Dialog.Title>New task</Dialog.Title>
+        <Dialog.Description>
+          A goal the fleet can declare changes against.
+        </Dialog.Description>
+
+        {!user ? (
+          <div className="mt-4">
+            <Banner
+              variant="secondary"
+              title="Sign in required"
+              description="Sign in from the top bar to declare tasks."
+            />
+          </div>
+        ) : done ? (
+          <div className="mt-4">
+            <Text size="sm">Task created. Declare a change against it to begin.</Text>
+          </div>
+        ) : (
+          <form
+            className="mt-4 flex flex-col gap-3"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void submit();
+            }}
+          >
+            <Field label="Goal" required>
+              <Textarea
+                value={goal}
+                onChange={(e) => setGoal(e.target.value)}
+                placeholder="Add a /health endpoint and wire it into the router"
+                rows={3}
+                required
+              />
+            </Field>
+            <Field label="Baseline repo" description="What the fleet works against, if any.">
+              <Select
+                hideLabel
+                items={repoOptions}
+                value={baselineRepo}
+                onValueChange={(v) => setBaselineRepo(String(v ?? ""))}
+              />
+            </Field>
+            <Button
+              type="submit"
+              loading={create.isPending}
+              disabled={!user || !goal.trim()}
+              icon={ClipboardTextIcon}
+              className="w-full justify-center"
+            >
+              Create task
+            </Button>
+          </form>
+        )}
+
+        {error ? (
+          <div className="mt-3">
+            <Text variant="error">{error}</Text>
+          </div>
+        ) : null}
+
+        <div className="mt-6 flex justify-end">
+          <Dialog.Close
+            render={(p) => (
+              <Button variant="secondary" {...p}>
+                {done ? "Done" : "Cancel"}
+              </Button>
+            )}
+          />
+        </div>
+      </Dialog>
+    </Dialog.Root>
+  );
+}

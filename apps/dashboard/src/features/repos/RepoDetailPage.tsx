@@ -1,14 +1,22 @@
+import { useMemo, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
-import { Badge, Banner, Table, Text } from "@cloudflare/kumo";
-import { ArrowLeftIcon, FileIcon, FolderIcon, GitCommitIcon } from "@phosphor-icons/react";
+import { Badge, Banner, Button, Table, Text } from "@cloudflare/kumo";
+import {
+  ArrowLeftIcon,
+  FileIcon,
+  FolderIcon,
+  GitCommitIcon,
+  MagnifyingGlassIcon,
+} from "@phosphor-icons/react";
 import { routes } from "../../components/layout/nav";
-import { useRepo, useRepoBlob, useRepoLog, useRepoTree } from "../../lib/api/queries";
-import { relativeTime } from "../../lib/format";
-import type { RepoBlob, TreeEntry } from "../../lib/api/types";
+import { useRepo, useRepoBlob, useRepoEntries, useRepoLog, useRepoTree } from "../../lib/api/queries";
+import { relativeTime, shortId } from "../../lib/format";
+import type { RepoBlob, RepoEntry, TreeEntry } from "../../lib/api/types";
 import { PageHeader } from "../../components/ui/PageHeader";
 import { SectionCard } from "../../components/ui/SectionCard";
 import { AsyncBoundary } from "../../components/ui/AsyncBoundary";
 import { SkeletonLine, SkeletonTable } from "../../components/ui/Skeleton";
+import { CommitDialog } from "./CommitDialog";
 
 /** Human-readable byte size for the blob header. */
 function formatBytes(n: number): string {
@@ -34,11 +42,30 @@ export function RepoDetailPage() {
 
   const path = search.get("path") ?? "";
   const file = search.get("file");
+  const ref = search.get("ref") ?? undefined;
 
   const repo = useRepo(name);
-  const tree = useRepoTree(name, path);
-  const blob = useRepoBlob(name, file);
+  const tree = useRepoTree(name, path, ref);
+  const blob = useRepoBlob(name, file, ref);
   const log = useRepoLog(name);
+
+  // Which commit's diff dialog is open (null = closed).
+  const [commitHash, setCommitHash] = useState<string | null>(null);
+
+  // Repo-wide file finder. The recursive listing is only fetched once the user
+  // starts typing, so browsing a directory never pays for the whole tree.
+  const [q, setQ] = useState("");
+  const query = q.trim();
+  const finder = useRepoEntries(name, query.length > 0);
+
+  const matches = useMemo(() => {
+    if (!query) return [] as RepoEntry[];
+    const needle = query.toLowerCase();
+    return (finder.data?.entries ?? [])
+      .filter((e) => e.path.toLowerCase().includes(needle))
+      .sort((a, b) => a.path.localeCompare(b.path))
+      .slice(0, 100);
+  }, [query, finder.data]);
 
   const entries = tree.data?.entries ?? [];
 
@@ -50,12 +77,14 @@ export function RepoDetailPage() {
 
   const openDir = (nextPath: string) => {
     const next = new URLSearchParams();
+    if (ref) next.set("ref", ref);
     if (nextPath) next.set("path", nextPath);
     setSearch(next);
   };
 
   const openFile = (nextFile: string) => {
     const next = new URLSearchParams();
+    if (ref) next.set("ref", ref);
     if (path) next.set("path", path);
     next.set("file", nextFile);
     setSearch(next);
@@ -63,7 +92,48 @@ export function RepoDetailPage() {
 
   const closeFile = () => {
     const next = new URLSearchParams();
+    if (ref) next.set("ref", ref);
     if (path) next.set("path", path);
+    setSearch(next);
+  };
+
+  // Drop the commit pin and browse the default branch again.
+  const clearRef = () => {
+    const next = new URLSearchParams();
+    if (path) next.set("path", path);
+    if (file) next.set("file", file);
+    setSearch(next);
+  };
+
+  // Jump to a finder result: directories navigate there, files open with the
+  // surrounding directory selected so the breadcrumb stays truthful.
+  const openResult = (entry: RepoEntry) => {
+    setQ("");
+    if (entry.type === "tree") {
+      openDir(entry.path);
+      return;
+    }
+    const dir = entry.path.includes("/") ? entry.path.slice(0, entry.path.lastIndexOf("/")) : "";
+    const next = new URLSearchParams();
+    if (ref) next.set("ref", ref);
+    if (dir) next.set("path", dir);
+    next.set("file", entry.path);
+    setSearch(next);
+  };
+
+  // Open a file that a commit changed: pin the ref to that commit so the blob
+  // reads the historical version, and select its containing directory.
+  const openChangedFile = (changedPath: string) => {
+    if (!commitHash) return;
+    const commit = commitHash;
+    setCommitHash(null);
+    const dir = changedPath.includes("/")
+      ? changedPath.slice(0, changedPath.lastIndexOf("/"))
+      : "";
+    const next = new URLSearchParams();
+    next.set("ref", commit);
+    if (dir) next.set("path", dir);
+    next.set("file", changedPath);
     setSearch(next);
   };
 
@@ -89,6 +159,14 @@ export function RepoDetailPage() {
         actions={
           repo.data ? (
             <div className="flex items-center gap-2">
+              {ref ? (
+                <>
+                  <Badge variant="warning">at {shortId(ref)}</Badge>
+                  <Button variant="secondary" onClick={clearRef}>
+                    Back to {repo.data.defaultBranch}
+                  </Button>
+                </>
+              ) : null}
               <Badge variant="secondary">{repo.data.defaultBranch}</Badge>
               <Badge variant={repo.data.readOnly ? "secondary" : "success"}>
                 {repo.data.readOnly ? "read-only" : "writable"}
@@ -105,82 +183,139 @@ export function RepoDetailPage() {
             description={tree.data ? `at ${tree.data.ref}` : undefined}
             contentClassName="p-0"
           >
-            <div className="flex flex-wrap items-center gap-1 border-b border-kumo-hairline px-4 py-2">
-              <button
-                type="button"
-                onClick={() => openDir("")}
-                className="rounded px-1.5 py-0.5 font-mono text-xs text-kumo-strong hover:underline"
-              >
-                {name || "root"}
-              </button>
-              {crumbs.map((seg, i) => {
-                const nextPath = crumbs.slice(0, i + 1).join("/");
-                return (
-                  <span key={nextPath} className="flex items-center gap-1">
-                    <span className="text-kumo-subtle">/</span>
-                    <button
-                      type="button"
-                      onClick={() => openDir(nextPath)}
-                      className="rounded px-1.5 py-0.5 font-mono text-xs text-kumo-strong hover:underline"
-                    >
-                      {seg}
-                    </button>
-                  </span>
-                );
-              })}
+            <div className="flex items-center gap-2 border-b border-kumo-hairline px-4 py-2">
+              <MagnifyingGlassIcon size={15} className="shrink-0 text-kumo-subtle" aria-hidden />
+              <input
+                type="search"
+                value={q}
+                onChange={(e) => setQ(e.target.value)}
+                placeholder="Find a file across the repo…"
+                aria-label="Find a file across the repository"
+                className="w-full bg-transparent text-sm text-kumo-strong outline-none placeholder:text-kumo-subtle"
+              />
+              {query ? (
+                <span className="shrink-0 text-xs text-kumo-subtle">
+                  {matches.length}
+                  {finder.data?.truncated ? "+" : ""}
+                </span>
+              ) : null}
             </div>
 
-            <AsyncBoundary
-              isLoading={tree.isLoading}
-              isError={tree.isError}
-              error={tree.error}
-              isEmpty={sorted.length === 0}
-              emptyTitle="Empty directory"
-              emptyDescription="This directory has no entries at this ref."
-              onRetry={() => tree.refetch()}
-              skeleton={<SkeletonTable rows={6} cols={2} />}
-            >
-              <Table>
-                <Table.Header>
-                  <Table.Row>
-                    <Table.Head>Name</Table.Head>
-                    <Table.Head>Type</Table.Head>
-                  </Table.Row>
-                </Table.Header>
-                <Table.Body>
-                  {sorted.map((entry) => {
+            {query ? (
+              <AsyncBoundary
+                isLoading={finder.isLoading}
+                isError={finder.isError}
+                error={finder.error}
+                isEmpty={matches.length === 0}
+                emptyTitle="No matching paths"
+                emptyDescription={`Nothing matched “${query}”.`}
+                onRetry={() => finder.refetch()}
+                skeleton={<SkeletonTable rows={6} cols={2} />}
+              >
+                <ul className="max-h-[24rem] overflow-auto py-1">
+                  {matches.map((entry) => {
                     const isDir = entry.type === "tree";
-                    const selected = entry.path === file;
                     return (
-                      <Table.Row
-                        key={entry.path}
-                        className={selected ? "bg-kumo-tint" : undefined}
-                      >
-                        <Table.Cell>
-                          <button
-                            type="button"
-                            onClick={() => (isDir ? openDir(entry.path) : openFile(entry.path))}
-                            className="flex min-w-0 items-center gap-2 text-left hover:underline"
-                          >
-                            {isDir ? (
-                              <FolderIcon size={16} weight="duotone" className="shrink-0" />
-                            ) : (
-                              <FileIcon size={16} weight="duotone" className="shrink-0" />
-                            )}
-                            <span className="truncate font-mono text-xs">{entry.name}</span>
-                          </button>
-                        </Table.Cell>
-                        <Table.Cell>
-                          <Text variant="secondary" size="xs">
-                            {entryKind(entry)}
-                          </Text>
-                        </Table.Cell>
-                      </Table.Row>
+                      <li key={entry.path}>
+                        <button
+                          type="button"
+                          onClick={() => openResult(entry)}
+                          className="flex w-full min-w-0 items-center gap-2 px-4 py-1.5 text-left hover:bg-kumo-tint"
+                        >
+                          {isDir ? (
+                            <FolderIcon size={15} weight="duotone" className="shrink-0" />
+                          ) : (
+                            <FileIcon size={15} weight="duotone" className="shrink-0" />
+                          )}
+                          <span className="truncate font-mono text-xs">{entry.path}</span>
+                        </button>
+                      </li>
                     );
                   })}
-                </Table.Body>
-              </Table>
-            </AsyncBoundary>
+                </ul>
+              </AsyncBoundary>
+            ) : (
+              <>
+                <div className="flex flex-wrap items-center gap-1 border-b border-kumo-hairline px-4 py-2">
+                  <button
+                    type="button"
+                    onClick={() => openDir("")}
+                    className="rounded px-1.5 py-0.5 font-mono text-xs text-kumo-strong hover:underline"
+                  >
+                    {name || "root"}
+                  </button>
+                  {crumbs.map((seg, i) => {
+                    const nextPath = crumbs.slice(0, i + 1).join("/");
+                    return (
+                      <span key={nextPath} className="flex items-center gap-1">
+                        <span className="text-kumo-subtle">/</span>
+                        <button
+                          type="button"
+                          onClick={() => openDir(nextPath)}
+                          className="rounded px-1.5 py-0.5 font-mono text-xs text-kumo-strong hover:underline"
+                        >
+                          {seg}
+                        </button>
+                      </span>
+                    );
+                  })}
+                </div>
+
+                <AsyncBoundary
+                  isLoading={tree.isLoading}
+                  isError={tree.isError}
+                  error={tree.error}
+                  isEmpty={sorted.length === 0}
+                  emptyTitle="Empty directory"
+                  emptyDescription="This directory has no entries at this ref."
+                  onRetry={() => tree.refetch()}
+                  skeleton={<SkeletonTable rows={6} cols={2} />}
+                >
+                  <Table>
+                    <Table.Header>
+                      <Table.Row>
+                        <Table.Head>Name</Table.Head>
+                        <Table.Head>Type</Table.Head>
+                      </Table.Row>
+                    </Table.Header>
+                    <Table.Body>
+                      {sorted.map((entry) => {
+                        const isDir = entry.type === "tree";
+                        const selected = entry.path === file;
+                        return (
+                          <Table.Row
+                            key={entry.path}
+                            className={selected ? "bg-kumo-tint" : undefined}
+                          >
+                            <Table.Cell>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  isDir ? openDir(entry.path) : openFile(entry.path)
+                                }
+                                className="flex min-w-0 items-center gap-2 text-left hover:underline"
+                              >
+                                {isDir ? (
+                                  <FolderIcon size={16} weight="duotone" className="shrink-0" />
+                                ) : (
+                                  <FileIcon size={16} weight="duotone" className="shrink-0" />
+                                )}
+                                <span className="truncate font-mono text-xs">{entry.name}</span>
+                              </button>
+                            </Table.Cell>
+                            <Table.Cell>
+                              <Text variant="secondary" size="xs">
+                                {entryKind(entry)}
+                              </Text>
+                            </Table.Cell>
+                          </Table.Row>
+                        );
+                      })}
+                    </Table.Body>
+                  </Table>
+                </AsyncBoundary>
+              </>
+            )}
           </SectionCard>
         </div>
 
@@ -219,7 +354,9 @@ export function RepoDetailPage() {
           <SectionCard
             title="History"
             description={
-              log.data ? `${log.data.commits.length} commit(s) at ${log.data.ref}` : undefined
+              log.data
+                ? `${log.data.commits.length} commit(s) at ${log.data.ref} — select one to see its changes`
+                : undefined
             }
             contentClassName="p-0"
           >
@@ -245,7 +382,12 @@ export function RepoDetailPage() {
                   {log.data?.commits.map((c) => (
                     <Table.Row key={c.hash}>
                       <Table.Cell>
-                        <div className="flex min-w-0 items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setCommitHash(c.hash)}
+                          title="View this commit's changes"
+                          className="flex min-w-0 items-center gap-2 text-left hover:underline"
+                        >
                           <GitCommitIcon
                             size={16}
                             className="shrink-0 text-kumo-subtle"
@@ -255,7 +397,7 @@ export function RepoDetailPage() {
                           <span className="shrink-0 font-mono text-xs text-kumo-subtle">
                             {c.hash.slice(0, 7)}
                           </span>
-                        </div>
+                        </button>
                       </Table.Cell>
                       <Table.Cell>
                         <Text variant="secondary" size="sm">
@@ -275,6 +417,16 @@ export function RepoDetailPage() {
           </SectionCard>
         </div>
       </div>
+
+      <CommitDialog
+        repo={name}
+        hash={commitHash}
+        open={Boolean(commitHash)}
+        onOpenChange={(next) => {
+          if (!next) setCommitHash(null);
+        }}
+        onSelectFile={openChangedFile}
+      />
     </>
   );
 }

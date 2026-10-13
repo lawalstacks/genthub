@@ -38,6 +38,13 @@ export const RepoSummarySchema = z
 
 export const RepoListSchema = z.object({ repos: z.array(RepoSummarySchema) }).openapi("RepoList");
 
+export const RepoDeletedSchema = z
+  .object({
+    repo: z.string(),
+    deleted: z.boolean(),
+  })
+  .openapi("RepoDeleted");
+
 export const RepoInfoSchema = z
   .object({
     id: z.string(),
@@ -157,6 +164,37 @@ export const RepoHistorySchema = z
   })
   .openapi("RepoHistory");
 
+// ── Commit detail (file-level diff) ────────────────────────────────────────
+
+export const CommitParam = z.object({
+  name: RepoName.openapi({ param: { name: "name", in: "path" } }),
+  hash: z
+    .string()
+    .min(1)
+    .openapi({ param: { name: "hash", in: "path" }, example: "a1b2c3d4" }),
+});
+
+export const RepoChangeStatusSchema = z.enum(["added", "removed", "modified"]);
+
+export const RepoChangeSchema = z
+  .object({
+    path: z.string(),
+    status: RepoChangeStatusSchema,
+  })
+  .openapi("RepoChange");
+
+export const RepoCommitDetailSchema = z
+  .object({
+    repo: z.string(),
+    commit: RepoCommitSchema,
+    parent: z
+      .string()
+      .nullable()
+      .describe("First parent commit hash, or null for a root commit"),
+    changes: z.array(RepoChangeSchema),
+  })
+  .openapi("RepoCommitDetail");
+
 export const TreeQuery = z.object({
   ref: z.string().optional().openapi({ param: { name: "ref", in: "query" }, example: "main" }),
   path: z.string().optional().openapi({ param: { name: "path", in: "query" } }),
@@ -171,4 +209,27 @@ export const HistoryQuery = z.object({
   ref: z.string().optional().openapi({ param: { name: "ref", in: "query" }, example: "main" }),
   limit: z.coerce.number().int().min(1).max(100).optional().openapi({ example: 50 }),
   offset: z.coerce.number().int().min(0).optional().openapi({ example: 0 }),
+});
+
+// ── Repo-wide file finder ──────────────────────────────────────────────────
+
+export const RepoEntrySchema = z
+  .object({
+    path: z.string().describe("Repo-relative path"),
+    type: z.enum(["tree", "blob", "symlink", "gitlink", "exec"]),
+  })
+  .openapi("RepoEntry");
+
+export const RepoEntriesSchema = z
+  .object({
+    repo: z.string(),
+    ref: z.string(),
+    resolvedCommit: z.string(),
+    truncated: z.boolean().describe("True when the repo exceeded the server walk limit"),
+    entries: z.array(RepoEntrySchema),
+  })
+  .openapi("RepoEntries");
+
+export const EntriesQuery = z.object({
+  ref: z.string().optional().openapi({ param: { name: "ref", in: "query" }, example: "main" }),
 });

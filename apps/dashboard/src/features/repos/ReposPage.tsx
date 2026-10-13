@@ -1,7 +1,9 @@
-import { Badge, Banner, Table, Text } from "@cloudflare/kumo";
-import { StackIcon } from "@phosphor-icons/react";
+import { useState } from "react";
+import { Badge, Banner, Button, Table, Text } from "@cloudflare/kumo";
+import { PlusIcon, StackIcon } from "@phosphor-icons/react";
 import { Link } from "react-router-dom";
 import { useRepos } from "../../lib/api/queries";
+import { useSession } from "../../lib/session";
 import { relativeTime, toMs } from "../../lib/format";
 import { repoDetailPath } from "../../components/layout/nav";
 import { usePaged } from "../../lib/usePaged";
@@ -10,9 +12,12 @@ import { SectionCard } from "../../components/ui/SectionCard";
 import { AsyncBoundary } from "../../components/ui/AsyncBoundary";
 import { TablePagination } from "../../components/ui/TablePagination";
 import { SkeletonTable } from "../../components/ui/Skeleton";
+import { CreateRepoDialog } from "./CreateRepoDialog";
 
 export function ReposPage() {
   const repos = useRepos();
+  const { user } = useSession();
+  const [createOpen, setCreateOpen] = useState(false);
   const list = repos.data ?? [];
   const pages = usePaged(list);
 
@@ -21,16 +26,23 @@ export function ReposPage() {
       <PageHeader
         title="Repositories"
         description="Every repo the fleet coordinates around."
+        actions={
+          <Button size="sm" icon={PlusIcon} onClick={() => setCreateOpen(true)}>
+            New repository
+          </Button>
+        }
       />
 
-      <div className="mb-6">
-        <Banner
-          variant="secondary"
-          icon={<StackIcon size={20} />}
-          title="Read-only preview"
-          description="You are browsing anonymously. Sign in with a magic link or GitHub to declare tasks and changes, claim leases, and push."
-        />
-      </div>
+      {!user ? (
+        <div className="mb-6">
+          <Banner
+            variant="secondary"
+            icon={<StackIcon size={20} />}
+            title="Read-only preview"
+            description="You are browsing anonymously. Sign in with a magic link or GitHub to declare tasks and changes, claim leases, and push."
+          />
+        </div>
+      ) : null}
 
       <SectionCard
         title="Repositories"
@@ -100,6 +112,8 @@ export function ReposPage() {
           <TablePagination {...pages} />
         </AsyncBoundary>
       </SectionCard>
+
+      <CreateRepoDialog open={createOpen} onOpenChange={setCreateOpen} />
     </>
   );
 }

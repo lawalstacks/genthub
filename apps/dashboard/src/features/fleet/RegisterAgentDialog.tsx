@@ -1,0 +1,130 @@
+import { useState } from "react";
+import { Banner, Button, Dialog, Field, Input, Select, Text } from "@cloudflare/kumo";
+import { UsersThreeIcon } from "@phosphor-icons/react";
+import { useRegisterAgent } from "../../lib/api/mutations";
+import { useSession } from "../../lib/session";
+
+const TIERS = [
+  { label: "Tier 0 — untrusted", value: "0" },
+  { label: "Tier 1 — basic", value: "1" },
+  { label: "Tier 2 — trusted", value: "2" },
+  { label: "Tier 3 — admin", value: "3" },
+];
+
+interface Props {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}
+
+/** Register an agent identity — everything that can hold a lease. */
+export function RegisterAgentDialog({ open, onOpenChange }: Props) {
+  const { user } = useSession();
+  const register = useRegisterAgent();
+
+  const [name, setName] = useState("");
+  const [tier, setTier] = useState("0");
+  const [error, setError] = useState<string | null>(null);
+  const [createdId, setCreatedId] = useState<string | null>(null);
+
+  function reset() {
+    setName("");
+    setTier("0");
+    setError(null);
+    setCreatedId(null);
+    register.reset();
+  }
+
+  async function submit() {
+    setError(null);
+    try {
+      const res = await register.mutateAsync({ name: name.trim(), trustTier: Number(tier) });
+      setCreatedId(res.agent.id);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not register agent");
+    }
+  }
+
+  return (
+    <Dialog.Root
+      open={open}
+      onOpenChange={(next) => {
+        onOpenChange(next);
+        if (!next) reset();
+      }}
+    >
+      <Dialog className="p-6">
+        <Dialog.Title>Register agent</Dialog.Title>
+        <Dialog.Description>
+          Gives an actor an identity the coordinator can grant leases to.
+        </Dialog.Description>
+
+        {!user ? (
+          <div className="mt-4">
+            <Banner
+              variant="secondary"
+              title="Sign in required"
+              description="Sign in from the top bar to register agents."
+            />
+          </div>
+        ) : createdId ? (
+          <div className="mt-4">
+            <Text size="sm">
+              Registered. Agent id: <span className="font-mono">{createdId}</span>
+            </Text>
+          </div>
+        ) : (
+          <form
+            className="mt-4 flex flex-col gap-3"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void submit();
+            }}
+          >
+            <Field label="Name" required>
+              <Input
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="architect-agent"
+                autoComplete="off"
+                required
+              />
+            </Field>
+            <Field label="Trust tier" description="Higher tiers may hold broader leases.">
+              <Select
+                hideLabel
+                items={TIERS}
+                value={tier}
+                onValueChange={(v) => setTier(String(v ?? "0"))}
+              />
+            </Field>
+            <Button
+              type="submit"
+              loading={register.isPending}
+              disabled={!user || !name.trim()}
+              icon={UsersThreeIcon}
+              className="w-full justify-center"
+            >
+              Register agent
+            </Button>
+          </form>
+        )}
+
+        {error ? (
+          <div className="mt-3">
+            <Text variant="error">{error}</Text>
+          </div>
+        ) : null}
+
+        <div className="mt-6 flex justify-end">
+          <Dialog.Close
+            render={(p) => (
+              <Button variant="secondary" {...p}>
+                {createdId ? "Done" : "Cancel"}
+              </Button>
+            )}
+          />
+        </div>
+      </Dialog>
+    </Dialog.Root>
+  );
+}
