@@ -22,6 +22,37 @@ const TASK_TRANSITIONS: Record<string, string[]> = {
 
 export const TASK_STATUSES = Object.keys(TASK_TRANSITIONS);
 
+/**
+ * Create the run's fork of the baseline, exactly once per run.
+ *
+ * The fork name is derived from the run id (`run-<idNoDashes>`), so a retried
+ * dispatch reuses the same fork instead of littering the namespace. Artifacts
+ * serializes concurrent forks *per source* (`FORK_IN_PROGRESS`), and a fan-out
+ * forks the same baseline N times at once, so failures are retried briefly and
+ * an already-existing fork counts as success either way.
+ */
+export async function ensureRunFork(env: Env, source: string, target: string): Promise<void> {
+  const repos = reposRepository(env);
+  const exists = () => repos.info(target).then(() => true, () => false);
+  if (await exists()) return;
+
+  let lastError: unknown;
+  // Bounded: cap attempts (8) and per-attempt sleep (1s) so a serialized
+  // fan-out on one baseline can never stack unbounded waiting into the
+  // request (~6.75s worst-case sleep total).
+  for (let attempt = 0; attempt < 8; attempt++) {
+    try {
+      await repos.fork(source, target, { defaultBranchOnly: true });
+      return;
+    } catch (e) {
+      if (await exists()) return; // a concurrent attempt won the race
+      lastError = e;
+      await new Promise((resolve) => setTimeout(resolve, Math.min(1_000, 250 * (attempt + 1))));
+    }
+  }
+  throw lastError instanceof Error ? lastError : new Error(String(lastError));
+}
+
 /** Tasks service — task lifecycle business logic. */
 export function tasksService(env: Env) {
   const repo = tasksRepository(env);
@@ -125,8 +156,22 @@ export function tasksService(env: Env) {
         },
         createdBy: createdByOf(actor),
       });
+
+      // Fork-per-run: the sandbox works exclusively in its own fork; only the
+      // lease token writes the canonical ref at promote. The seed guard above
+      // runs first, so an unseeded baseline is never forked.
+      const forkRepo = `run-${run.id.replace(/-/g, "")}`;
+      try {
+        await ensureRunFork(env, repoName, forkRepo);
+      } catch (e) {
+        const detail = e instanceof Error ? e.message : String(e);
+        await runsService(env).markFailed(run.id, `fork failed: ${detail}`);
+        throw new AppError(502, `could not fork "${repoName}": ${detail}`, "fork_failed");
+      }
+      await runsService(env).setForkRepo(run.id, forkRepo);
+
       await env.RUN_QUEUE.send({ runId: run.id });
-      return run;
+      return { ...run, forkRepo };
     },
 
     /** Move a task through its lifecycle, enforcing legal transitions. */

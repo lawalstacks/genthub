@@ -26,6 +26,14 @@ export const DeclareChangeBody = z
     intent: z.string().min(1),
     scope: ScopeSchema,
     ttlMs: z.number().int().optional(),
+    forkRepo: z
+      .string()
+      .optional()
+      .openapi({
+        description:
+          "The run's fork to work in (fork-per-run). Must match a run dispatch created for this task; omitted = shared repo.",
+        example: "run-3f2a9c1b8d4e5f6a7b8c9d0e1f2a3b4c",
+      }),
   })
   .openapi("DeclareChangeInput");
 
@@ -46,6 +54,7 @@ export const ChangeSchema = z
     headCommit: z.string().nullable().optional(),
     mergedCommit: z.string().nullable().optional(),
     mergedAt: z.number().nullable().optional(),
+    forkRepo: z.string().nullable().optional(),
     createdAt: z.number(),
   })
   .openapi("Change");

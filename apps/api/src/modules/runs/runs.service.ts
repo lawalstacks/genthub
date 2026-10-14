@@ -93,6 +93,11 @@ export function runsService(env: Env) {
       return repo.update(id, { workflowId });
     },
 
+    /** Record the run's fork after dispatch created it (fork-per-run). */
+    setForkRepo(id: string, forkRepo: string) {
+      return repo.update(id, { forkRepo });
+    },
+
     markRunning(id: string) {
       return repo.update(id, { status: "running", startedAt: Date.now() });
     },

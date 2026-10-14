@@ -17,10 +17,17 @@ export interface RunParams {
  * a unit test instead of only by a live sandbox run.
  */
 export function buildRunnerRequest(
-  run: { repoName: string; taskId: string; goal: string; agentId: string | null },
+  run: {
+    repoName: string;
+    taskId: string;
+    goal: string;
+    agentId: string | null;
+    forkRepo?: string | null;
+  },
   input: RunInput,
 ): {
   repo: string;
+  fork?: string;
   goal: string;
   taskId: string;
   agentId?: string;
@@ -30,6 +37,9 @@ export function buildRunnerRequest(
 } {
   return {
     repo: run.repoName,
+    // The run's own fork: the sandbox clones and pushes here, never to the
+    // canonical repo. Absent for runs dispatched before fork-per-run.
+    fork: run.forkRepo ?? undefined,
     goal: run.goal,
     taskId: run.taskId,
     agentId: run.agentId ?? undefined,

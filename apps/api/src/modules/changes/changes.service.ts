@@ -4,6 +4,7 @@ import { AppError } from "../../lib/errors";
 import { coordinatorFor } from "../coordinator/coordinator.client";
 import { activityService } from "../activity/activity.service";
 import { reposRepository } from "../repos/repos.repository";
+import { runsRepository } from "../runs/runs.repository";
 import type { DeclareChangeInput } from "./changes.types";
 import { changesRepository } from "./changes.repository";
 import { requireOwnership, createdByOf, type Actor } from "../../lib/actor";
@@ -104,6 +105,19 @@ export function changesService(env: Env) {
       const id = crypto.randomUUID();
       const now = Date.now();
 
+      // Fork-per-run: the change may only bind to a fork that dispatch
+      // actually created for one of this task's runs — the agent cannot pick
+      // an arbitrary repo to work in.
+      if (input.forkRepo) {
+        const [run] = await runsRepository(env).findByTaskAndFork(input.taskId, input.forkRepo);
+        if (!run) {
+          throw AppError.forbidden(
+            `no run of this task works in fork "${input.forkRepo}"`,
+            "invalid_fork",
+          );
+        }
+      }
+
       await repo.insert({
         id,
         taskId: input.taskId,
@@ -113,6 +127,7 @@ export function changesService(env: Env) {
         intent: input.intent,
         scope: JSON.stringify(canonical),
         status: "declared",
+        forkRepo: input.forkRepo ?? null,
         createdBy: createdBy ?? null,
         createdAt: now,
       });
@@ -194,8 +209,10 @@ export function changesService(env: Env) {
       let changedPaths = input.changedPaths;
       if (!changedPaths) {
         source = "artifacts";
+        // The commit lives in the change's fork when fork-per-run; otherwise
+        // (shared-repo flow) it lives in the canonical repo.
         changedPaths = await reposRepository(env).changedPaths(
-          change.repoName,
+          change.forkRepo ?? change.repoName,
           input.headCommit,
         );
       }
@@ -363,13 +380,46 @@ export function changesService(env: Env) {
         ? ref.slice("refs/heads/".length)
         : ref ?? "";
 
+      // Exactly one read of the landed commit, shared by the merge-parent
+      // matching below and the diff review afterwards: Artifacts reads are the
+      // hot path here (one per push event).
+      const repos = reposRepository(env);
+      const landed = await repos.readCommit(repoName, after);
+
       // Prefer the scratch-branch convention (`agent/<changeId[0:8]>`); fall
       // back to a reported head commit for harnesses that name branches freely.
+      // The queries match on BOTH sides of the fork boundary, so an event on a
+      // run's fork finds the same change an event on the canonical repo does.
       const byBranch = branch.startsWith("agent/")
         ? (await repo.findByIdPrefix(repoName, branch.slice("agent/".length)))[0]
         : undefined;
-      const change = byBranch ?? (await repo.findByHead(repoName, after))[0];
-      const matchedBy = byBranch ? ("branch" as const) : change ? ("head" as const) : null;
+      let change = byBranch ?? (await repo.findByHead(repoName, after))[0];
+      let matchedBy: "branch" | "head" | "merged" | "parent" | null = byBranch
+        ? "branch"
+        : change
+          ? "head"
+          : null;
+
+      // A promotion's merge push: match the change whose recorded merge is
+      // this commit, or — racing the promote call — whose reported head is one
+      // of the merge commit's parents (the scratch head). Without this, every
+      // managed promote on the canonical ref would read as `push.observed`.
+      if (!change) {
+        const byMerge = (await repo.findByMerge(repoName, after))[0];
+        if (byMerge) {
+          change = byMerge;
+          matchedBy = "merged";
+        } else {
+          const parents = landed?.parents ?? [];
+          if (parents.length) {
+            const byParent = (await repo.findByHeads(repoName, parents))[0];
+            if (byParent) {
+              change = byParent;
+              matchedBy = "parent";
+            }
+          }
+        }
+      }
 
       if (!change) {
         await coordinatorFor(env, repoName).recordReview({
@@ -384,10 +434,9 @@ export function changesService(env: Env) {
 
       // Read the *real* diff for the landed commit. An unreadable commit is
       // unverifiable rather than an empty (silently passing) diff.
-      const commit = await reposRepository(env).readCommit(repoName, after);
-      const commitKnown = commit !== null;
+      const commitKnown = landed !== null;
       const changedPaths = commitKnown
-        ? await reposRepository(env).changedPaths(repoName, after)
+        ? await repos.changedPaths(repoName, after)
         : [];
 
       const { inScope, outOfScope, verifiable } = partitionPathsByScope(changedPaths, scope);
@@ -427,9 +476,12 @@ export function changesService(env: Env) {
         await repo.setHead(change.id, after, status);
       }
 
-      await coordinatorFor(env, repoName).recordReview({
+      // Announce on the canonical repo's bus even when the event fired on a
+      // fork — that's the bus the console (and other agents) watch.
+      const busRepo = change.repoName;
+      await coordinatorFor(env, busRepo).recordReview({
         changeId: change.id,
-        repoName,
+        repoName: busRepo,
         agentId: change.agentId ?? undefined,
         detail: { verdict: review.verdict, status, after, ref, matchedBy, outOfScope },
       });
@@ -438,6 +490,7 @@ export function changesService(env: Env) {
         matched: true as const,
         changeId: change.id,
         repoName,
+        forkRepo: change.forkRepo,
         ref,
         after,
         matchedBy,

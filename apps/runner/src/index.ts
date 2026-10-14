@@ -155,6 +155,14 @@ export interface RunConfig {
   agentId: string;
   repo: string;
   remote: string;
+  /**
+   * Fork-per-run: the run's own fork of `repo`. The harness clones and pushes
+   * here with `forkToken`; `remote` (canonical) is touched only at promote,
+   * authenticated by the per-change lease token. Absent = shared-repo flow.
+   */
+  fork?: string;
+  forkRemote?: string;
+  forkToken?: string;
   taskId: string;
   goal: string;
   intent: string;
@@ -285,6 +293,7 @@ async function mintToken(
   env: Env,
   repo: string,
   scope: "read" | "write" = "read",
+  ttlSeconds = 300,
 ): Promise<{ remote: string; token: string }> {
   const metaRes = await fetch(`${env.GENTHUB_URL}/v1/repos/${repo}`);
   if (!metaRes.ok) throw new Error(`repo lookup failed: ${metaRes.status}`);
@@ -299,7 +308,7 @@ async function mintToken(
         ? { authorization: `Bearer ${env.GENTHUB_TOKEN}` }
         : {}),
     },
-    body: JSON.stringify({ scope, ttl: 300 }),
+    body: JSON.stringify({ scope, ttl: ttlSeconds }),
   });
   if (!tokenRes.ok) throw new Error(`token mint failed: ${tokenRes.status}`);
   const { token } = (await tokenRes.json()) as { token: string };
@@ -475,6 +484,7 @@ export default {
       if (url.pathname === "/run" && request.method === "POST") {
         const input = (await request.json()) as {
           repo: string;
+          fork?: string;
           goal: string;
           paths?: string[];
           intent?: string;
@@ -508,7 +518,16 @@ export default {
           paths,
         });
 
-        const meta = await api(env, `/v1/repos/${input.repo}`);
+        // Canonical metadata and (when fork-per-run) the run's fork credential
+        // are independent lookups, so they resolve in one roundtrip fan-out.
+        // The fork token outlives a long run: 30 minutes, well past the
+        // workflow's 15-minute ceiling.
+        const [meta, forkCred] = await Promise.all([
+          api(env, `/v1/repos/${input.repo}`),
+          input.fork
+            ? mintToken(env, input.fork, "write", 1_800).catch(() => null)
+            : Promise.resolve(null),
+        ]);
         if (!meta.ok) {
           return Response.json(
             { error: "repo lookup failed", detail: meta.body },
@@ -522,6 +541,12 @@ export default {
             { status: 502 },
           );
         }
+        if (input.fork && !forkCred) {
+          return Response.json(
+            { error: `fork credential failed for ${input.fork}` },
+            { status: 502 },
+          );
+        }
 
         const sandbox = env.SANDBOX.getByName(`run-${runId}`);
         const config: RunConfig = {
@@ -530,6 +555,9 @@ export default {
           agentId,
           repo: input.repo,
           remote,
+          fork: forkCred ? input.fork : undefined,
+          forkRemote: forkCred?.remote,
+          forkToken: forkCred?.token,
           taskId,
           goal: input.goal,
           intent,

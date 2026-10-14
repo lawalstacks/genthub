@@ -1,5 +1,5 @@
 import { drizzle } from "drizzle-orm/d1";
-import { and, desc, eq, like } from "drizzle-orm";
+import { and, desc, eq, inArray, like, or } from "drizzle-orm";
 import { changes, reviews, tasks } from "../../db/schema";
 
 /** Changes repository — D1 access for the change registry. */
@@ -22,19 +22,58 @@ export function changesRepository(env: Env) {
     findById: (id: string) =>
       db.select().from(changes).where(eq(changes.id, id)).limit(1),
     findTask: (id: string) => db.select().from(tasks).where(eq(tasks.id, id)).limit(1),
-    /** Changes in a repo whose reported head equals a landed commit (event match). */
+    /**
+     * Changes a landed commit could belong to, searched on BOTH sides of the
+     * fork boundary: the canonical repo name and the run's fork name (a fork
+     * push event carries the fork as its repo). The commit may be the change's
+     * reported head or, for a promotion's merge push, its recorded merge.
+     */
     findByHead: (repoName: string, headCommit: string) =>
       db
         .select()
         .from(changes)
-        .where(and(eq(changes.repoName, repoName), eq(changes.headCommit, headCommit)))
+        .where(
+          and(
+            eq(changes.headCommit, headCommit),
+            or(eq(changes.repoName, repoName), eq(changes.forkRepo, repoName)),
+          ),
+        )
+        .limit(5),
+    /** Changes in this repo/fork whose reported head is one of `headCommits` (parent match). */
+    findByHeads: (repoName: string, headCommits: string[]) =>
+      db
+        .select()
+        .from(changes)
+        .where(
+          and(
+            inArray(changes.headCommit, headCommits),
+            or(eq(changes.repoName, repoName), eq(changes.forkRepo, repoName)),
+          ),
+        )
         .limit(5),
     /** Changes in a repo whose id starts with `prefix` (scratch-branch match). */
     findByIdPrefix: (repoName: string, prefix: string) =>
       db
         .select()
         .from(changes)
-        .where(and(eq(changes.repoName, repoName), like(changes.id, `${prefix}%`)))
+        .where(
+          and(
+            like(changes.id, `${prefix}%`),
+            or(eq(changes.repoName, repoName), eq(changes.forkRepo, repoName)),
+          ),
+        )
+        .limit(5),
+    /** A change whose recorded merge equals a landed commit (promotion push match). */
+    findByMerge: (repoName: string, mergeCommit: string) =>
+      db
+        .select()
+        .from(changes)
+        .where(
+          and(
+            eq(changes.mergedCommit, mergeCommit),
+            or(eq(changes.repoName, repoName), eq(changes.forkRepo, repoName)),
+          ),
+        )
         .limit(5),
     setStatus: (id: string, status: string) =>
       db.update(changes).set({ status }).where(eq(changes.id, id)),

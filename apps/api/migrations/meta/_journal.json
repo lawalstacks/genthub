@@ -43,6 +43,13 @@
       "when": 1791950663164,
       "tag": "0005_redundant_giant_girl",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "6",
+      "when": 1791980830693,
+      "tag": "0006_furry_tinkerer",
+      "breakpoints": true
     }
   ]
 }

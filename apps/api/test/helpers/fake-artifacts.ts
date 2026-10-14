@@ -42,7 +42,11 @@ interface DirNode {
 }
 
 export class FakeRepo {
-  constructor(public name: string) {}
+  /**
+   * `registry` is the owning namespace (so `fork` can register its child the
+   * way `ARTIFACTS.fork` creates a real repo). Absent = a detached repo.
+   */
+  constructor(public name: string, private registry?: Map<string, FakeRepo>) {}
 
   private trees = new Map<string, ArtifactsTreeEntry[]>();
   private blobs = new Map<string, Blob>();
@@ -65,6 +69,17 @@ export class FakeRepo {
     name: string,
     _opts: { description?: string; defaultBranchOnly?: boolean } = {},
   ): Promise<{ name: string; remote: string; defaultBranch: string; token: string }> {
+    // Like the real binding: forking an existing name fails instead of
+    // silently replacing it (dispatch treats this as idempotent success).
+    if (this.registry?.has(name)) throw new Error("ALREADY_EXISTS");
+    const child = new FakeRepo(name, this.registry);
+    // defaultBranchOnly: the fork carries the baseline's content and history,
+    // so validation reads (log/changedPaths) behave like Artifacts.
+    child.trees = new Map(this.trees);
+    child.blobs = new Map(this.blobs);
+    child.pathHash = new Map(this.pathHash);
+    child.commits = [...this.commits];
+    this.registry?.set(name, child);
     return {
       name,
       remote: `https://git.example.com/${name}.git`,
@@ -134,6 +149,12 @@ export class FakeRepo {
     return this.commits.find((c) => c.hash === hash) ?? null;
   }
 
+  /** Test hook: record a landed commit (e.g. a promotion's merge) so event
+   *  review can read it exactly as it would read a real Artifacts push. */
+  addCommit(meta: ArtifactsCommitMetadata): void {
+    this.commits.push(meta);
+  }
+
   async readTree(hash: string): Promise<ArtifactsTreeEntry[] | null> {
     return this.trees.get(hash) ?? null;
   }
@@ -174,7 +195,7 @@ export class FakeArtifacts {
     name: string,
     opts: { setDefaultBranch?: string } = {},
   ): Promise<{ name: string; remote: string; defaultBranch: string; token: string }> {
-    this.repos.set(name, new FakeRepo(name));
+    this.repos.set(name, new FakeRepo(name, this.repos));
     return {
       name,
       remote: `https://git.example.com/${name}.git`,
@@ -194,7 +215,7 @@ export class FakeArtifacts {
     target: { name: string; opts?: { description?: string; readOnly?: boolean } };
   }): Promise<{ name: string; remote: string; defaultBranch: string; token: string }> {
     const name = params.target.name;
-    this.repos.set(name, new FakeRepo(name));
+    this.repos.set(name, new FakeRepo(name, this.repos));
     return {
       name,
       remote: `https://git.example.com/${name}.git`,

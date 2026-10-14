@@ -102,6 +102,12 @@ export const changes = sqliteTable(
     headCommit: text("head_commit"),
     mergedCommit: text("merged_commit"),
     mergedAt: integer("merged_at"),
+    /**
+     * Fork-per-run isolation: when set, this change works inside the named
+     * fork (pushes, validation reads) and only the lease token writes the
+     * canonical ref at promote. Null = shared-repo flow (external agents).
+     */
+    forkRepo: text("fork_repo"),
     createdBy: text("created_by"),
     visibility: text("visibility").notNull().default("public"),
     createdAt: integer("created_at").notNull(),
@@ -189,6 +195,12 @@ export const runs = sqliteTable(
     goal: text("goal").notNull(),
     /** JSON: the run input ({ paths, intent, targetRef }). */
     input: text("input"),
+    /**
+     * The run's own fork of the baseline (`run-<runIdNoDashes>`), created by
+     * dispatch before the run is enqueued. The sandbox works exclusively in
+     * here; the canonical ref is only written at promote.
+     */
+    forkRepo: text("fork_repo"),
     /** JSON: the runner result ({ status, head, merge, steps }). */
     result: text("result"),
     /** Human-readable failure detail. */

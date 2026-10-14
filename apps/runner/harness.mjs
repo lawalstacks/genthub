@@ -18,6 +18,9 @@ const {
   agentId,
   repo,
   remote,
+  fork,
+  forkRemote,
+  forkToken,
   taskId,
   goal,
   intent,
@@ -58,15 +61,26 @@ function finish(result) {
   process.stdout.write(JSON.stringify({ ...result, steps }, null, 2));
 }
 
-// git auth is injected as an HTTP header (never in the URL). It is the lease
-// token — minted per change — not the agent token, so it is computed after the
-// lease is granted (see step 2).
-let authArgs = [];
+// Git credentials, one per authority — injected as an HTTP header, never in
+// the URL:
+// - forkAuth:  the run's fork token. Opens ONLY this run's fork; used to
+//   clone and to push the scratch branch. Empty on the shared-repo flow.
+// - leaseAuth: the per-change lease token, minted in step 2. The ONLY
+//   credential that touches the canonical repo (fetch + merge + push at
+//   promote). Nothing else ever writes the shared ref.
+const forkAuth = forkToken
+  ? [
+      "-c",
+      `http.extraHeader=Authorization: Basic ${Buffer.from(`x:${forkToken}`).toString("base64")}`,
+    ]
+  : [];
+let leaseAuth = [];
 function git(args, opts = {}) {
-  return execFileSync("git", [...authArgs, ...args], {
+  const { gitAuth, ...rest } = opts;
+  return execFileSync("git", [...(gitAuth ?? leaseAuth), ...args], {
     cwd: repoDir,
     encoding: "utf8",
-    ...opts,
+    ...rest,
   });
 }
 function commit(name, message) {
@@ -75,10 +89,13 @@ function commit(name, message) {
 
 async function main() {
   // 1. Declare the intent; the coordinator grants or denies an atomic lease.
+  //    `forkRepo` binds the change to this run's fork — the API rejects a
+  //    fork no dispatch created for this task (403 invalid_fork).
   const dec = await api("/v1/changes", "POST", {
     taskId,
     agentId,
     repoName: repo,
+    forkRepo: fork,
     intent,
     scope: { paths, mode: "exclusive" },
     ttlMs: 600_000,
@@ -92,25 +109,30 @@ async function main() {
     return finish({ status: "failed", error: dec.body });
   }
   const changeId = dec.body.change.id;
-  note("declared", `scope ${paths.join(", ")}`);
+  note("declared", `scope ${paths.join(", ")}${fork ? ` (fork ${fork})` : ""}`);
 
-  // 2. Mint the scoped write token (only issued while the lease is held). This
-  //    is also the git credential for clone/push.
+  // 2. Mint the scoped write token (only issued while the lease is held). On
+  //    the fork flow this credential is used ONLY for the canonical fetch and
+  //    push at promote; the fork token does the cloning and scratch push.
   const tok = await api(`/v1/changes/${changeId}/token`, "POST");
   if (!tok.ok) {
     note("error", `no lease token: ${JSON.stringify(tok.body)}`);
     return finish({ status: "failed", error: tok.body });
   }
   const leaseB64 = Buffer.from(`x:${tok.body.token}`).toString("base64");
-  authArgs = ["-c", `http.extraHeader=Authorization: Basic ${leaseB64}`];
+  leaseAuth = ["-c", `http.extraHeader=Authorization: Basic ${leaseB64}`];
 
-  // 3. Clone the repo into an ephemeral workspace on a scratch branch.
+  // 3. Clone into an ephemeral workspace on a scratch branch. Fork flow: the
+  //    run clones ITS OWN fork; shared-repo flow: the canonical repo, exactly
+  //    as before.
+  const workRemote = fork ? forkRemote : remote;
   execFileSync("rm", ["-rf", repoDir]);
-  execFileSync("git", [...authArgs, "clone", "--depth", "1", remote, repoDir], {
-    cwd: "/workspace",
-    encoding: "utf8",
-  });
-  note("cloned", remote);
+  execFileSync(
+    "git",
+    [...(fork ? forkAuth : leaseAuth), "clone", "--depth", "1", workRemote, repoDir],
+    { cwd: "/workspace", encoding: "utf8" },
+  );
+  note("cloned", workRemote);
   const scratch = `agent/${changeId.slice(0, 8)}`;
   git(["checkout", "-b", scratch]);
 
@@ -134,9 +156,13 @@ async function main() {
   const head = git(["rev-parse", "HEAD"]).trim();
   note("commit", head.slice(0, 7));
 
-  // 6. Push the scratch branch.
-  git(["push", "-q", "origin", `${scratch}:${scratch}`]);
-  note("pushed", scratch);
+  // 6. Push the scratch branch — to the run's own fork when fork-per-run
+  //    (the shared-repo flow pushes its scratch to the canonical repo, as
+  //    always). Either way the diff is validated server-side before promote.
+  git(["push", "-q", "origin", `${scratch}:${scratch}`], {
+    gitAuth: fork ? forkAuth : leaseAuth,
+  });
+  note("pushed", fork ? `${scratch} -> ${fork}` : scratch);
 
   // 7. Ask the server to validate the diff against the declared scope.
   const pushed = await api(`/v1/changes/${changeId}/push`, "POST", {
@@ -150,26 +176,51 @@ async function main() {
     return finish({ status: status ?? "failed", changeId, head });
   }
 
-  // 8. Merge into the target ref and push it (this is the real reintegration).
-  //    The target ref is guaranteed to exist: the API refuses to dispatch to a
-  //    repo with no commits (`repo_unseeded`), and seeding is an explicit
-  //    operator step (POST /v1/repos/{name}/seed). The harness never decides
-  //    whether to bootstrap a repository.
-  git(["fetch", "origin", targetRef, "--depth", "1"]);
-  git(["checkout", "-B", targetRef, `origin/${targetRef}`]);
-  git([
-    "-c",
-    `user.email=${agentId}@genthub`,
-    "-c",
-    `user.name=${agentId}`,
-    "merge",
-    "--no-ff",
-    "-m",
-    `merge ${scratch}`,
-    scratch,
-  ]);
-  const merge = git(["rev-parse", "HEAD"]).trim();
-  git(["push", "-q", "origin", `${targetRef}:${targetRef}`]);
+  // 8. Merge into the target ref and push it — the real reintegration, always
+  //    on the CANONICAL repo (with fork-per-run `origin` is the run's fork, so
+  //    the baseline is fetched/pushed by URL with the lease token: the only
+  //    credential that writes the shared ref). The ref is guaranteed to exist
+  //    — dispatch refuses unseeded repos — so nothing here bootstraps history.
+  //
+  //    Concurrent promotes are a compare-and-swap: another run may land its
+  //    merge between our fetch and our push, which the server rejects as a
+  //    stale ref. Re-fetch, re-merge and retry — bounded (6 attempts, capped
+  //    backoff), so a hot ref delays this run by seconds instead of failing
+  //    it. A genuine conflict still throws immediately (merge runs outside
+  //    the retry's swallow); retries only ever re-merge cleanly.
+  //
+  //    The fetch is deliberately NOT shallow. A depth-1 fetch of a tip that
+  //    moved under us severs ancestry from our baseline, and git then
+  //    (correctly) refuses to merge unrelated histories — the retry could
+  //    never recover. Pulling the ref's full (small) history keeps the real
+  //    merge-base reachable. The clone stays shallow: scratch work needs only
+  //    the baseline tip, which is itself the merge-base.
+  const canonical = fork ? remote : "origin";
+  let merge = "";
+  for (let attempt = 0; ; attempt++) {
+    git(["fetch", canonical, targetRef]);
+    git(["checkout", "-B", targetRef, "FETCH_HEAD"]);
+    git([
+      "-c",
+      `user.email=${agentId}@genthub`,
+      "-c",
+      `user.name=${agentId}`,
+      "merge",
+      "--no-ff",
+      "-m",
+      `merge ${scratch}`,
+      scratch,
+    ]);
+    merge = git(["rev-parse", "HEAD"]).trim();
+    try {
+      git(["push", "-q", canonical, `${targetRef}:${targetRef}`], { gitAuth: leaseAuth });
+      break;
+    } catch (e) {
+      if (attempt >= 5) throw e;
+      note("promote-retry", `ref moved under us (attempt ${attempt + 1}/6); re-merging`);
+      await new Promise((r) => setTimeout(r, Math.min(1_000, 250 * (attempt + 1))));
+    }
+  }
   note("merged", merge.slice(0, 7));
 
   // 9. Promote (records the merge, releases the lease) and release explicitly.

@@ -10,6 +10,11 @@ export const RunSchema = z
     workflowId: z.string().nullable().optional(),
     changeId: z.string().nullable().optional(),
     goal: z.string(),
+    forkRepo: z
+      .string()
+      .nullable()
+      .optional()
+      .openapi({ description: "The run's isolated fork of the baseline repo, when fork-per-run." }),
     result: z.string().nullable().optional(),
     error: z.string().nullable().optional(),
     createdAt: z.number(),
