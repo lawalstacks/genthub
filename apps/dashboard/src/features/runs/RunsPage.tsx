@@ -12,6 +12,7 @@ import {
 import { RocketLaunchIcon } from "@phosphor-icons/react";
 import { Link } from "react-router-dom";
 import { useRuns } from "../../lib/api/queries";
+import { useRepo } from "../../lib/repo-context";
 import { relativeTime, shortId, toMs } from "../../lib/format";
 import { usePaged } from "../../lib/usePaged";
 import type { Run } from "../../lib/api/types";
@@ -48,11 +49,13 @@ function parseReport(raw: string | null | undefined): RunnerReport | null {
 }
 
 export function RunsPage() {
+  const { repo } = useRepo();
   const runs = useRuns();
   const [dispatchOpen, setDispatchOpen] = useState(false);
   const [selected, setSelected] = useState<Run | null>(null);
 
-  const list = runs.data ?? [];
+  // Scope runs to the selected repository; "" (All repositories) shows all.
+  const list = (runs.data ?? []).filter((r) => !repo || r.repoName === repo);
   const pages = usePaged(list);
   const loading = runs.isLoading && runs.data === undefined;
 
@@ -120,7 +123,7 @@ export function RunsPage() {
                 {pages.slice.map((r) => (
                   <Table.Row key={r.id}>
                     <Table.Cell>
-                      <div className="max-w-[22rem]">
+                      <div className="w-[16rem]">
                         <Text size="sm" truncate title={r.goal}>
                           {r.goal}
                         </Text>

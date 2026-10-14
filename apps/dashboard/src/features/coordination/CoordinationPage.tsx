@@ -40,10 +40,11 @@ export function CoordinationPage() {
         }
       />
 
-      <SectionCard
-        title="Coordinator activity"
-        description="Exclusive scopes currently held, and every decision the coordinator made."
-        contentClassName="p-0"
+      {repo ? (
+        <SectionCard
+          title="Coordinator activity"
+          description="Exclusive scopes currently held, and every decision the coordinator made."
+          contentClassName="p-0"
         actions={
           <Tabs
             variant="segmented"
@@ -164,7 +165,18 @@ export function CoordinationPage() {
             <TablePagination {...eventPages} />
           </AsyncBoundary>
         )}
-      </SectionCard>
+        </SectionCard>
+      ) : (
+        <SectionCard
+          title="Live coordination is per repository"
+          description="Leases and coordinator decisions are scoped to one repo at a time."
+        >
+          <Text variant="secondary" size="sm">
+            Pick a repository in the top bar to watch its active leases, conflicts, and event
+            stream.
+          </Text>
+        </SectionCard>
+      )}
     </>
   );
 }

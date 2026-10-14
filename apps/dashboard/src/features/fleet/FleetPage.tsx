@@ -226,7 +226,7 @@ export function FleetPage() {
                       label={`Select task ${t.goal.slice(0, 48)}`}
                     />
                     <Table.Cell>
-                      <div className="max-w-[22rem]">
+                      <div className="w-[16rem]">
                         <Text size="sm" truncate title={t.goal}>
                           {t.goal}
                         </Text>

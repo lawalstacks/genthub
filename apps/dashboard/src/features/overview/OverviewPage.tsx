@@ -9,7 +9,7 @@ import {
 import type { EChartsCoreOption } from "echarts/core";
 import { useRepo } from "../../lib/repo-context";
 import { useAgents, useActivity, useChanges, useEvents, useLeases, useTasks } from "../../lib/api/queries";
-import { relativeTime, scopeLabel, shortId } from "../../lib/format";
+import { relativeTime, scopeLabel, shortId, toMs } from "../../lib/format";
 import { useTheme } from "../../lib/theme";
 import type { CoordinatorEvent } from "../../lib/api/types";
 import { PageHeader } from "../../components/ui/PageHeader";
@@ -19,7 +19,7 @@ import { ViewAllLink } from "../../components/ui/ViewAllLink";
 import { SkeletonBlock, SkeletonStatCard, SkeletonTable } from "../../components/ui/Skeleton";
 import { routes } from "../../components/layout/nav";
 import { AsyncBoundary } from "../../components/ui/AsyncBoundary";
-import { EventBadge, ActivityBadge } from "../../components/ui/StatusBadge";
+import { EventBadge, ActivityBadge, StatusBadge } from "../../components/ui/StatusBadge";
 import { EChart } from "../../components/charts/EChart";
 import { QuickActions } from "./QuickActions";
 
@@ -45,7 +45,7 @@ function activitySeries(events: CoordinatorEvent[], buckets = 12, spanMs = 60_00
 }
 
 export function OverviewPage() {
-  const { repo } = useRepo();
+  const { repo, repos } = useRepo();
   const leases = useLeases(repo);
   const events = useEvents(repo, 100);
   const activity = useActivity(repo, 40);
@@ -153,7 +153,7 @@ export function OverviewPage() {
           <SkeletonStatCard />
           <SkeletonStatCard />
         </Grid>
-      ) : (
+      ) : repo ? (
         <Grid variant="4up" gap="base">
           <StatCard
             label="Active leases"
@@ -180,13 +180,43 @@ export function OverviewPage() {
             icon={<GitPullRequestIcon size={18} />}
           />
         </Grid>
+      ) : (
+        // "All repositories": fleet-wide numbers that need no single repo.
+        <Grid variant="4up" gap="base">
+          <StatCard
+            label="Repositories"
+            value={repos.length}
+            hint="All repositories"
+            icon={<GitPullRequestIcon size={18} />}
+          />
+          <StatCard
+            label="Agents"
+            value={agents.data?.length ?? "—"}
+            hint="Registered actors"
+            icon={<UsersThreeIcon size={18} />}
+          />
+          <StatCard
+            label="Tasks"
+            value={tasks.data?.length ?? "—"}
+            hint="Across all repos"
+            icon={<PulseIcon size={18} />}
+          />
+          <StatCard
+            label="Open changes"
+            value={changes.data?.length ?? "—"}
+            hint="Across all repos"
+            icon={<ShieldCheckIcon size={18} />}
+          />
+        </Grid>
       )}
 
-      <div className="mt-6 grid gap-6 lg:grid-cols-2">
-        <SectionCard
-          title="Coordination decisions"
-          description="Every lease outcome the coordinator has rendered."
-        >
+      {repo ? (
+        <>
+          <div className="mt-6 grid gap-6 lg:grid-cols-2">
+            <SectionCard
+              title="Coordination decisions"
+              description="Every lease outcome the coordinator has rendered."
+            >
           {loading ? (
             <SkeletonBlock className="h-56 w-full" />
           ) : (
@@ -350,7 +380,77 @@ export function OverviewPage() {
             </Table>
           </AsyncBoundary>
         </SectionCard>
-      </div>
+          </div>
+        </>
+      ) : (
+        // "All repositories": the coordination panels are per-repo by design
+        // (leases, decisions, and activity live on a per-repo coordinator), so
+        // show the fleet-wide picture that needs no single repo.
+        <div className="mt-6 grid gap-6 lg:grid-cols-2">
+          <SectionCard
+            title="Recent changes"
+            description="Latest proposed edits across every repository."
+            contentClassName="p-0"
+            actions={<ViewAllLink to={routes.changes} label="View all" />}
+          >
+            {(changes.data ?? []).length === 0 ? (
+              <div className="p-6">
+                <Text variant="secondary" size="sm">
+                  No changes yet. Declare one from the Changes page or via MCP.
+                </Text>
+              </div>
+            ) : (
+              <Table>
+                <Table.Header>
+                  <Table.Row>
+                    <Table.Head>Intent</Table.Head>
+                    <Table.Head>Repo</Table.Head>
+                    <Table.Head>Status</Table.Head>
+                    <Table.Head>When</Table.Head>
+                  </Table.Row>
+                </Table.Header>
+                <Table.Body>
+                  {(changes.data ?? []).slice(0, 8).map((c) => (
+                    <Table.Row key={c.id}>
+                      <Table.Cell>
+                        <div className="w-[16rem]">
+                          <Text size="sm" truncate title={c.intent}>
+                            {c.intent}
+                          </Text>
+                        </div>
+                      </Table.Cell>
+                      <Table.Cell>
+                        <Text variant="secondary" size="sm">
+                          {c.repoName}
+                        </Text>
+                      </Table.Cell>
+                      <Table.Cell>
+                        <StatusBadge status={c.status} />
+                      </Table.Cell>
+                      <Table.Cell>
+                        <span className="text-sm text-kumo-subtle">
+                          {relativeTime(toMs(c.createdAt))}
+                        </span>
+                      </Table.Cell>
+                    </Table.Row>
+                  ))}
+                </Table.Body>
+              </Table>
+            )}
+          </SectionCard>
+
+          <SectionCard
+            title="Live coordination is per repository"
+            description="Leases, coordinator decisions, and work activity are scoped to one repo at a time."
+          >
+            <Text variant="secondary" size="sm">
+              Pick a repository in the top bar to watch its active leases, conflicts, event stream,
+              and live agent steps. Tasks, agents, changes, and runs stay fleet-wide on their own
+              pages.
+            </Text>
+          </SectionCard>
+        </div>
+      )}
     </>
   );
 }
