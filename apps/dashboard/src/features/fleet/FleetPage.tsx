@@ -15,6 +15,7 @@ import { RegisterAgentDialog } from "./RegisterAgentDialog";
 import { CreateTaskDialog } from "./CreateTaskDialog";
 import { AssignTaskDialog } from "./AssignTaskDialog";
 import { DispatchRunDialog } from "../runs/DispatchRunDialog";
+import { BatchDispatchDialog } from "./BatchDispatchDialog";
 
 export function FleetPage() {
   const agents = useAgents();
@@ -23,6 +24,8 @@ export function FleetPage() {
   const [taskOpen, setTaskOpen] = useState(false);
   const [assignTask, setAssignTask] = useState<string | null>(null);
   const [dispatchTask, setDispatchTask] = useState<string | null>(null);
+  const [checkedIds, setCheckedIds] = useState<ReadonlySet<string>>(new Set());
+  const [batchOpen, setBatchOpen] = useState(false);
 
   const agentList = agents.data ?? [];
   const taskList = tasks.data ?? [];
@@ -30,6 +33,32 @@ export function FleetPage() {
 
   const agentPages = usePaged(agentList);
   const taskPages = usePaged(taskList);
+
+  // Selection is pruned against the live task list so a stale id (deleted or
+  // finished elsewhere) can never be dispatched.
+  const selectedIds = taskList.filter((t) => checkedIds.has(t.id)).map((t) => t.id);
+  const allVisibleSelected =
+    taskPages.slice.length > 0 && taskPages.slice.every((t) => checkedIds.has(t.id));
+
+  function setRowChecked(id: string, on: boolean) {
+    setCheckedIds((prev) => {
+      const next = new Set(prev);
+      if (on) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+  }
+
+  function setAllVisible(on: boolean) {
+    setCheckedIds((prev) => {
+      const next = new Set(prev);
+      for (const t of taskPages.slice) {
+        if (on) next.add(t.id);
+        else next.delete(t.id);
+      }
+      return next;
+    });
+  }
 
   return (
     <>
@@ -135,14 +164,25 @@ export function FleetPage() {
           description="Goals handed to the fleet."
           contentClassName="p-0"
           actions={
-            <Button
-              size="sm"
-              variant="secondary"
-              icon={PlusIcon}
-              onClick={() => setTaskOpen(true)}
-            >
-              New task
-            </Button>
+            <div className="flex items-center gap-2">
+              {selectedIds.length > 0 ? (
+                <Button
+                  size="sm"
+                  icon={RocketLaunchIcon}
+                  onClick={() => setBatchOpen(true)}
+                >
+                  Dispatch selected ({selectedIds.length})
+                </Button>
+              ) : null}
+              <Button
+                size="sm"
+                variant="secondary"
+                icon={PlusIcon}
+                onClick={() => setTaskOpen(true)}
+              >
+                New task
+              </Button>
+            </div>
           }
         >
           <AsyncBoundary
@@ -158,6 +198,11 @@ export function FleetPage() {
             <Table>
               <Table.Header>
                 <Table.Row>
+                  <Table.CheckHead
+                    checked={allVisibleSelected}
+                    onCheckedChange={(checked) => setAllVisible(Boolean(checked))}
+                    label="Select all tasks on this page"
+                  />
                   <Table.Head>Goal</Table.Head>
                   <Table.Head>Status</Table.Head>
                   <Table.Head>Assignee</Table.Head>
@@ -169,10 +214,17 @@ export function FleetPage() {
               <Table.Body>
                 {taskPages.slice.map((t) => (
                   <Table.Row key={t.id}>
-                    <Table.Cell className="max-w-[26rem]">
-                      <Text size="sm" truncate title={t.goal}>
-                        {t.goal}
-                      </Text>
+                    <Table.CheckCell
+                      checked={checkedIds.has(t.id)}
+                      onCheckedChange={(checked) => setRowChecked(t.id, Boolean(checked))}
+                      label={`Select task ${t.goal.slice(0, 48)}`}
+                    />
+                    <Table.Cell>
+                      <div className="max-w-[22rem]">
+                        <Text size="sm" truncate title={t.goal}>
+                          {t.goal}
+                        </Text>
+                      </div>
                     </Table.Cell>
                     <Table.Cell>
                       <StatusBadge status={t.status} />
@@ -230,6 +282,14 @@ export function FleetPage() {
         taskId={dispatchTask ?? undefined}
         onOpenChange={(open) => {
           if (!open) setDispatchTask(null);
+        }}
+      />
+      <BatchDispatchDialog
+        open={batchOpen}
+        taskIds={selectedIds}
+        onOpenChange={(open) => {
+          setBatchOpen(open);
+          if (!open) setCheckedIds(new Set());
         }}
       />
     </>

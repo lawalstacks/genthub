@@ -120,9 +120,11 @@ export function RunsPage() {
                 {pages.slice.map((r) => (
                   <Table.Row key={r.id}>
                     <Table.Cell>
-                      <Text size="sm" truncate>
-                        {r.goal}
-                      </Text>
+                      <div className="max-w-[22rem]">
+                        <Text size="sm" truncate title={r.goal}>
+                          {r.goal}
+                        </Text>
+                      </div>
                     </Table.Cell>
                     <Table.Cell>
                       <Text variant="secondary" size="sm">

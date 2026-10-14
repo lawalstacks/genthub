@@ -5,6 +5,7 @@ import { tasksRepository } from "./tasks.repository";
 import { agentsService } from "../agents/agents.service";
 import { runsService } from "../runs/runs.service";
 import { reposRepository } from "../repos/repos.repository";
+import { reposService } from "../repos/repos.service";
 
 /**
  * Allowed task status transitions. Terminal states (`done`, `cancelled`) cannot
@@ -129,11 +130,14 @@ export function tasksService(env: Env) {
         throw AppError.badRequest("`paths` is required: dispatch narrows scope, never the whole repo");
       }
       // A run merges into the target ref, which requires the repo to have at
-      // least one commit. Detect that here, in the API, so the failure is an
-      // actionable 409 rather than a `git fetch` crash inside a sandbox.
-      if (!(await reposRepository(env).isSeeded(repoName))) {
+      // least one commit. Dispatch self-heals: an empty repo is seeded with a
+      // root commit (generic README, via the runner) instead of failing. Only
+      // if that still leaves it empty — repo absent, runner down, read-only —
+      // does the failure surface here as an actionable 409 rather than a
+      // `git fetch` crash inside a sandbox.
+      if (!(await reposService(env).ensureSeeded(repoName))) {
         throw AppError.conflict(
-          `repo "${repoName}" has no commits yet; seed it first (POST /v1/repos/${repoName}/seed) before dispatching`,
+          `repo "${repoName}" could not be readied for a run (missing repo, or the runner could not seed an empty one); ensure the repo exists with at least one commit (POST /v1/repos/${repoName}/seed)`,
           "repo_unseeded",
         );
       }

@@ -117,9 +117,11 @@ export function ChangesPage() {
               {pages.slice.map((c) => (
                 <Table.Row key={c.id}>
                   <Table.Cell>
-                    <Text size="sm" truncate>
-                      {c.intent}
-                    </Text>
+                    <div className="max-w-[22rem]">
+                      <Text size="sm" truncate title={c.intent}>
+                        {c.intent}
+                      </Text>
+                    </div>
                   </Table.Cell>
                   <Table.Cell>
                     <span className="font-mono text-xs text-kumo-subtle">

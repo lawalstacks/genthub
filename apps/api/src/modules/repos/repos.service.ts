@@ -49,6 +49,52 @@ function importError(e: unknown): AppError {
 export function reposService(env: Env) {
   const repo = reposRepository(env);
 
+  /**
+   * Mint a repo's first commit via the runner — a Worker cannot push git
+   * content (the Artifacts binding is read-only for writes), so the push runs
+   * in the runner's container as a dumb repo-admin job: no declare, no lease,
+   * no model, so no agent ever owns a repository's root commit.
+   *
+   * Internal: the caller owns the access decision (the `seed` route gates on
+   * ownership; `create` and `ensureSeeded` run on already-gated paths).
+   * `skipInTest` is for the eager/self-heal callers only — tests mock the
+   * runner for the explicit `seed` route, and create/dispatch should not
+   * reach out to a runner during a unit test.
+   */
+  async function runnerSeed(
+    repoName: string,
+    targetRef: string,
+    files?: Record<string, string>,
+    skipInTest = false,
+  ): Promise<{ ref?: string; seeded?: boolean; commit?: string }> {
+    if (skipInTest && String(env.ENVIRONMENT) === "test") return {};
+    let res: Response;
+    try {
+      res = await fetch(`${env.RUNNER_URL}/seed`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "x-genthub-runner-secret": env.RUNNER_SECRET ?? "",
+        },
+        body: JSON.stringify({ repo: repoName, targetRef, files }),
+      });
+    } catch (e) {
+      throw new AppError(502, `seed failed: ${(e as Error).message}`, "seed_failed");
+    }
+    const body = (await res.json().catch(() => ({}))) as {
+      error?: string;
+      stderr?: string;
+      ref?: string;
+      seeded?: boolean;
+      commit?: string;
+    };
+    if (!res.ok) {
+      const detail = [body.error, body.stderr].filter(Boolean).join(": ");
+      throw new AppError(502, `seed failed: ${detail || `runner ${res.status}`}`, "seed_failed");
+    }
+    return body;
+  }
+
   return {
     async list(limit?: number): Promise<unknown[]> {
       return repo.list(limit ?? 100);
@@ -71,6 +117,16 @@ export function reposService(env: Env) {
           await repo.recordRepository(input.name, createdBy);
         } catch {
           /* ownership mirror is best-effort */
+        }
+        // Auto-seed: a fresh repo needs one commit before anything can run in
+        // it (runs merge into a ref), so mint the README baseline now instead
+        // of failing the first dispatch with `repo_unseeded`. Best-effort —
+        // dispatch retries via ensureSeeded, and the seed route stays as the
+        // manual fallback if the runner is unreachable at this moment.
+        try {
+          await runnerSeed(input.name, minted.defaultBranch ?? "main", undefined, true);
+        } catch {
+          /* unseeded; ensureSeeded re-attempts at dispatch time */
         }
         return minted;
       } catch (e) {
@@ -213,40 +269,36 @@ export function reposService(env: Env) {
         }
       }
 
-      let res: Response;
-      try {
-        res = await fetch(`${env.RUNNER_URL}/seed`, {
-          method: "POST",
-          headers: {
-            "content-type": "application/json",
-            "x-genthub-runner-secret": env.RUNNER_SECRET ?? "",
-          },
-          body: JSON.stringify({
-            repo: repoName,
-            targetRef: input.targetRef,
-            files: input.files,
-          }),
-        });
-      } catch (e) {
-        throw new AppError(502, `seed failed: ${(e as Error).message}`, "seed_failed");
-      }
-      const body = (await res.json().catch(() => ({}))) as {
-        error?: string;
-        stderr?: string;
-        ref?: string;
-        seeded?: boolean;
-        commit?: string;
-      };
-      if (!res.ok) {
-        const detail = [body.error, body.stderr].filter(Boolean).join(": ");
-        throw new AppError(502, `seed failed: ${detail || `runner ${res.status}`}`, "seed_failed");
-      }
+      const body = await runnerSeed(repoName, input.targetRef, input.files);
       return {
         repo: repoName,
         ref: body.ref ?? input.targetRef,
         seeded: body.seeded ?? false,
         ...(body.commit ? { commit: body.commit } : {}),
       };
+    },
+
+    /**
+     * Make a repo dispatchable: if it has no commits yet, mint the root commit
+     * via the runner (a generic README — no agent authors it) instead of
+     * failing the dispatch. Returns false only when the repo is absent or
+     * seeding failed, so callers keep the typed `repo_unseeded` error.
+     * Internal — dispatch/fleet already gate who may run, and the root commit
+     * grants no agent any scope.
+     */
+    async ensureSeeded(repoName: string): Promise<boolean> {
+      if (await repo.isSeeded(repoName)) return true;
+      try {
+        await repo.info(repoName);
+      } catch {
+        return false; // repo doesn't exist — callers report the typed error
+      }
+      try {
+        await runnerSeed(repoName, "main", undefined, true);
+      } catch {
+        /* fall through to the recheck; the typed error stays with the caller */
+      }
+      return repo.isSeeded(repoName);
     },
 
     async info(repoName: string) {

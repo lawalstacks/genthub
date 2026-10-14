@@ -1,6 +1,7 @@
 import { AppError } from "../../lib/errors";
 import { type Actor, createdByOf } from "../../lib/actor";
 import { reposRepository } from "../repos/repos.repository";
+import { reposService } from "../repos/repos.service";
 import { agentsService } from "../agents/agents.service";
 import { tasksService } from "../tasks/tasks.service";
 import type { z } from "@hono/zod-openapi";
@@ -30,19 +31,20 @@ export function fleetService(env: Env) {
       items: FleetItemResult[];
     }> {
       // The repo must exist in Artifacts, and it must already have a commit:
-      // each run merges into the target ref, and an unseeded repo has no ref to
-      // merge into. Both checks happen here — once, before any run is created —
-      // so a bad fan-out fails atomically instead of stranding N sandboxes that
-      // die at `git fetch`. Seeding is an operator step (a Worker cannot push).
+      // each run merges into the target ref. An empty repo is seeded with a
+      // root commit (generic README, via the runner) instead of failing —
+      // only a missing repo or a failed seed surfaces here, once, before any
+      // run is created, so a bad fan-out fails atomically instead of
+      // stranding N sandboxes that die at `git fetch`.
       const repo = reposRepository(env);
       const remote = await repo.info(input.repo).then(
         (info) => info.remote,
         () => null,
       );
       if (!remote) throw AppError.notFound("repo not found");
-      if (!(await repo.isSeeded(input.repo))) {
+      if (!(await reposService(env).ensureSeeded(input.repo))) {
         throw AppError.conflict(
-          `repo "${input.repo}" has no commits yet; seed it first (POST /v1/repos/${input.repo}/seed) before fanning out`,
+          `repo "${input.repo}" could not be readied for a fan-out (missing repo, or the runner could not seed an empty one); ensure the repo exists with at least one commit (POST /v1/repos/${input.repo}/seed)`,
           "repo_unseeded",
         );
       }

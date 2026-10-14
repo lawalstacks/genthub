@@ -140,6 +140,43 @@ export function useDispatchTask() {
   });
 }
 
+/**
+ * Fan-out dispatch: run many tasks at once with one shared scope. Every call
+ * fires in parallel (wall-clock stays ~one dispatch) and settles
+ * independently — the mutation resolves to per-task results so a partial
+ * failure is visible, not swallowed. Dispatch flips each task to
+ * in_progress, so both lists are invalidated when the dust settles.
+ */
+export function useBatchDispatchTask() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: {
+      taskIds: string[];
+      paths: string[];
+      intent?: string;
+      repo?: string;
+      targetRef?: string;
+    }) =>
+      Promise.allSettled(
+        input.taskIds.map((taskId) =>
+          apiFetch<{ run: Run }>(`/tasks/${taskId}/dispatch`, {
+            method: "POST",
+            body: JSON.stringify({
+              repo: input.repo,
+              paths: input.paths,
+              intent: input.intent,
+              targetRef: input.targetRef,
+            }),
+          }),
+        ),
+      ),
+    onSettled: () => {
+      qc.invalidateQueries({ queryKey: queryKeys.runs() });
+      qc.invalidateQueries({ queryKey: queryKeys.tasks });
+    },
+  });
+}
+
 /** Mint a repo-scoped git token (read public, write owner-only). */
 export function useMintRepoToken() {
   return useMutation({
