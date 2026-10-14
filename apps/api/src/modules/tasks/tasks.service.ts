@@ -1,5 +1,5 @@
 import { AppError } from "../../lib/errors";
-import { requireOwnership, createdByOf, type Actor } from "../../lib/actor";
+import { isOwner, requireOwnership, createdByOf, type Actor } from "../../lib/actor";
 import type { CreateTaskInput } from "./tasks.types";
 import { tasksRepository } from "./tasks.repository";
 import { agentsService } from "../agents/agents.service";
@@ -177,7 +177,15 @@ export function tasksService(env: Env) {
     /** Move a task through its lifecycle, enforcing legal transitions. */
     async setStatus(id: string, status: string, actor?: Actor) {      const [task] = await repo.findById(id);
       requireTask(task);
-      requireOwnership(actor, task.createdBy);
+
+      // Ownership: the creator, or the agent the task is assigned to. In path B
+      // an external agent picks up a task it did not create and must be able to
+      // report its own progress (in_progress/done/blocked) under its identity.
+      const isAssignee =
+        actor?.kind === "agent" && task.assigneeAgentId === actor.agent.id;
+      if (!isOwner(actor, task.createdBy) && !isAssignee) {
+        requireOwnership(actor, task.createdBy);
+      }
 
       const allowed = TASK_TRANSITIONS[task.status];
       if (!allowed) throw AppError.badRequest(`unknown current status: ${task.status}`);

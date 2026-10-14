@@ -158,3 +158,69 @@ describe("tasks — change registry over D1", () => {
     expect(anon.status).toBe(401);
   });
 });
+
+describe("tasks — assignee-driven lifecycle (path B)", () => {
+  const agentHeaders = (token: string) => ({
+    authorization: `Bearer ${token}`,
+    "content-type": "application/json",
+  });
+
+  async function registerAgent(id: string): Promise<{ id: string; token: string }> {
+    const res = await request("/v1/agents", {
+      method: "POST",
+      headers: adminHeaders(),
+      body: JSON.stringify({ id, name: id }),
+    });
+    expect(res.status).toBe(201);
+    const body = (await res.json()) as { agent: { id: string }; token?: string };
+    return { id: body.agent.id, token: body.token! };
+  }
+
+  async function assign(taskId: string, agentId: string): Promise<void> {
+    const res = await request(`/v1/tasks/${taskId}/assign`, {
+      method: "POST",
+      headers: adminHeaders(),
+      body: JSON.stringify({ agentId }),
+    });
+    expect(res.status).toBe(200);
+  }
+
+  it("lets the assigned agent drive its own task to done", async () => {
+    const worker = await registerAgent("lifecycle-worker");
+    const { id } = await createTask("assignee drives this");
+    await assign(id, worker.id);
+
+    const start = await request(`/v1/tasks/${id}/status`, {
+      method: "POST",
+      headers: agentHeaders(worker.token),
+      body: JSON.stringify({ status: "in_progress" }),
+    });
+    expect(start.status).toBe(200);
+    expect(((await start.json()) as { task: { status: string } }).task.status).toBe(
+      "in_progress",
+    );
+
+    const done = await request(`/v1/tasks/${id}/status`, {
+      method: "POST",
+      headers: agentHeaders(worker.token),
+      body: JSON.stringify({ status: "done" }),
+    });
+    expect(done.status).toBe(200);
+    expect(((await done.json()) as { task: { status: string } }).task.status).toBe("done");
+  });
+
+  it("still 403s an unassigned agent touching someone else's task", async () => {
+    const worker = await registerAgent("real-worker");
+    const bystander = await registerAgent("bystander-agent");
+    const { id } = await createTask("not yours");
+    await assign(id, worker.id);
+
+    const res = await request(`/v1/tasks/${id}/status`, {
+      method: "POST",
+      headers: agentHeaders(bystander.token),
+      body: JSON.stringify({ status: "done" }),
+    });
+    expect(res.status).toBe(403);
+    expect((await res.json()) as { code: string }).toMatchObject({ code: "not_owner" });
+  });
+});
