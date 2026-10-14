@@ -61,3 +61,15 @@ kbd,
   mask-image: none !important;
   -webkit-mask-image: none !important;
 }
+
+/*
+ * Mobile: tables scroll horizontally instead of blowing the layout wide
+ * (kumo's Table has no scroll wrapper; the classic display:block trick keeps
+ * the columns aligned inside an anonymous table box while the block scrolls).
+ */
+@media (max-width: 768px) {
+  main table {
+    display: block;
+    overflow-x: auto;
+  }
+}

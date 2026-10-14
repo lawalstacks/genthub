@@ -169,8 +169,8 @@ export function FleetPage() {
               <Table.Body>
                 {taskPages.slice.map((t) => (
                   <Table.Row key={t.id}>
-                    <Table.Cell>
-                      <Text size="sm" truncate>
+                    <Table.Cell className="max-w-[26rem]">
+                      <Text size="sm" truncate title={t.goal} className="block max-w-[26rem]">
                         {t.goal}
                       </Text>
                     </Table.Cell>
