@@ -70,7 +70,7 @@ describe("POST /plan — Code Mode", () => {
     expect(body.summary).toBe("wrote a greeting note");
     expect(body.message).toBe("docs: add a greeting note");
     expect(body.source).toBe("workers-ai");
-    expect(body.model).toBe("@cf/meta/llama-3.1-8b-instruct");
+    expect(body.model).toBe("@cf/meta/llama-3.3-70b-instruct-fp8-fast");
   });
 
   it("survives markdown fences around the program (weak-model defense)", async () => {
@@ -148,7 +148,7 @@ describe("POST /model", () => {
     expect(body).toEqual({
       content: "hello",
       source: "workers-ai",
-      model: "@cf/meta/llama-3.1-8b-instruct",
+      model: "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
     });
   });
 

@@ -11,9 +11,11 @@ const INACTIVITY_BACKSTOP_MS = 2 * 60 * 1_000;
 /**
  * Mirror of the platform's default fallback (settings.service). Only used when
  * a request arrives with no model instruction at all — the API always resolves
- * one per run.
+ * one per run. Verified live on Workers AI free-tier billing: llama-3.1-8b was
+ * deprecated 2026-05-30 and the frontier coding models (glm-5.3, kimi-k2.7,
+ * deepseek-v4) require paid Workers AI billing on this account.
  */
-const DEFAULT_AI_MODEL = "@cf/meta/llama-3.1-8b-instruct";
+const DEFAULT_AI_MODEL = "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
 /**
  * Generation budget for ONE /plan call that emits the *program* — NOT a cap on
  * the agent's edits: the program computes file contents in the sandbox, so a

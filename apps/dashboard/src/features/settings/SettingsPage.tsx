@@ -14,12 +14,10 @@ import { relativeTime, toMs } from "../../lib/format";
  */
 const CUSTOM_MODEL = "__custom__";
 const AI_MODEL_CHOICES: { label: string; value: string }[] = [
-  { label: "@cf/meta/llama-3.1-8b-instruct — Llama 3.1 8B (default)", value: "@cf/meta/llama-3.1-8b-instruct" },
-  { label: "@cf/meta/llama-3.3-70b-instruct-fp8-fast — Llama 3.3 70B (fast)", value: "@cf/meta/llama-3.3-70b-instruct-fp8-fast" },
+  { label: "@cf/meta/llama-3.3-70b-instruct-fp8-fast — Llama 3.3 70B (default)", value: "@cf/meta/llama-3.3-70b-instruct-fp8-fast" },
+  { label: "@cf/qwen/qwen3-30b-a3b-fp8 — Qwen3 30B MoE (newest on free tier)", value: "@cf/qwen/qwen3-30b-a3b-fp8" },
   { label: "@cf/meta/llama-4-scout-17b-16e-instruct — Llama 4 Scout", value: "@cf/meta/llama-4-scout-17b-16e-instruct" },
-  { label: "@cf/meta/llama-4-maverick-17b-128e-instruct — Llama 4 Maverick", value: "@cf/meta/llama-4-maverick-17b-128e-instruct" },
   { label: "@cf/qwen/qwen2.5-coder-32b-instruct — Qwen 2.5 Coder 32B", value: "@cf/qwen/qwen2.5-coder-32b-instruct" },
-  { label: "@cf/deepseek-ai/deepseek-r1-distill-qwen-32b — DeepSeek R1 32B", value: "@cf/deepseek-ai/deepseek-r1-distill-qwen-32b" },
   { label: "@cf/meta/llama-3.1-70b-instruct — Llama 3.1 70B", value: "@cf/meta/llama-3.1-70b-instruct" },
   { label: "Custom model id…", value: CUSTOM_MODEL },
 ];

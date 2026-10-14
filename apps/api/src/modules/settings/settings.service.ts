@@ -8,7 +8,15 @@ import type {
 } from "./settings.validator";
 
 /** Fallback used whenever no custom endpoint is configured. */
-export const DEFAULT_AI_MODEL = "@cf/meta/llama-3.1-8b-instruct";
+/**
+ * Default Workers AI fallback model. Verified live against the Workers AI
+ * catalog (Oct 2026): llama-3.1-8b-instruct was deprecated 2026-05-30, and the
+ * frontier coding models (glm-5.3 family, kimi-k2.7, deepseek-v4, nemotron-3,
+ * gpt-oss-120b) require paid Workers AI billing — they fail closed with an
+ * empty response on this account. llama-3.3-70b-fp8-fast is the strongest
+ * model available on this account's free-tier billing.
+ */
+export const DEFAULT_AI_MODEL = "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
 
 /** The one settings document this module owns. */
 const MODEL_KEY = "model";
