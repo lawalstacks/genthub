@@ -8,6 +8,8 @@ import type {
   MintedAgentToken,
   MintedRepo,
   MintedToken,
+  ModelSettings,
+  ModelSettingsInput,
   PromoteResult,
   PushResult,
   Run,
@@ -217,5 +219,18 @@ export function usePromoteChange() {
       // The default branch moved, so the whole repo read surface is stale.
       qc.invalidateQueries({ queryKey: ["repo", input.repo] });
     },
+  });
+}
+
+/** Save the platform model configuration (BYOK). Owner/admin-gated server-side. */
+export function useSaveModelSettings() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: ModelSettingsInput) =>
+      apiFetch<ModelSettings>("/settings/model", {
+        method: "PUT",
+        body: JSON.stringify(input),
+      }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.modelSettings }),
   });
 }

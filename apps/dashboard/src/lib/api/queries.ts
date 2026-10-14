@@ -8,6 +8,7 @@ import type {
   Health,
   LeaseEvents,
   LeaseList,
+  ModelSettings,
   RepoBlob,
   RepoBranches,
   RepoCommitDetail,
@@ -36,6 +37,8 @@ export const queryKeys = {
   activityRoot: (repo?: string) => ["activity", repo ?? "*"] as const,
   /** Managed runs — keyed by optional task filter. */
   runs: (taskId?: string) => ["runs", taskId ?? "*"] as const,
+  /** Platform model configuration (BYOK). */
+  modelSettings: ["settings", "model"] as const,
   /** Content read surface — keyed by repo + path so navigation caches cleanly. */
   repo: (name: string) => ["repo", name] as const,
   repoTree: (name: string, path: string, ref?: string) =>
@@ -60,6 +63,15 @@ export function useHealth() {
     queryKey: queryKeys.health,
     queryFn: () => apiFetch<Health>("/health"),
     refetchInterval: autoRefresh ? HEALTH_MS : false,
+  });
+}
+
+/** The platform model configuration — read-only for anonymous viewers. */
+export function useModelSettings() {
+  return useQuery({
+    queryKey: queryKeys.modelSettings,
+    queryFn: () => apiFetch<ModelSettings>("/settings/model"),
+    staleTime: 30_000,
   });
 }
 

@@ -8,6 +8,12 @@ const WORKSPACE_DIRECTORY = "/workspace";
  * reclaims a container if the Worker dies mid-run and never reaches `reset()`.
  */
 const INACTIVITY_BACKSTOP_MS = 2 * 60 * 1_000;
+/**
+ * Mirror of the platform's default fallback (settings.service). Only used when
+ * a request arrives with no model instruction at all — the API always resolves
+ * one per run.
+ */
+const DEFAULT_AI_MODEL = "@cf/meta/llama-3.1-8b-instruct";
 
 interface Env {
   SANDBOX: DurableObjectNamespace<RunnerSandbox>;
@@ -169,7 +175,23 @@ export interface RunConfig {
   paths: string[];
   targetRef: string;
   edit: { files: { path: string; content: string }[]; summary: string; message: string };
+  /**
+   * Per-run model instruction resolved by the platform (BYOK settings → API →
+   * runner). The runner never picks a provider; the harness passes this to
+   * POST /model, which falls back to `env.AI` and fails closed without either.
+   */
+  model?: RunModelConfig;
+  /** Carried so the harness can call /model from inside the container. Dies with the sandbox. */
+  runnerSecret?: string;
 }
+
+/**
+ * The resolved model instruction. Generic OpenAI-compatible wire format only —
+ * no provider names anywhere in the runner.
+ */
+export type RunModelConfig =
+  | { mode: "custom"; baseUrl: string; model: string; apiKey?: string }
+  | { mode: "workers-ai"; model: string };
 
 interface ApiResult {
   status: number;
@@ -331,6 +353,7 @@ export default {
         url.pathname === "/smoke" ||
         url.pathname === "/smoke/clone" ||
         url.pathname === "/run" ||
+        url.pathname === "/model" ||
         (url.pathname === "/seed" && request.method === "POST")
       ) {
         const denied = requireRunnerSecret(request, env);
@@ -481,6 +504,97 @@ export default {
 
       // Run one real agent: declare a scoped intent, take a lease, clone, edit,
       // commit, push, validate, merge, promote. Returns the harness result.
+      // The brain's model step. The harness asks for an LLM completion here;
+      // provider config rides the request (set from the platform per run, see
+      // RunConfig.model) and Workers AI is the fallback. Without either this
+      // fails closed as `no model configured` (503) — never a silent default.
+      if (url.pathname === "/model" && request.method === "POST") {
+        const input = (await request.json().catch(() => ({}))) as {
+          messages?: { role: string; content: string }[];
+          model?: RunModelConfig | null;
+          maxTokens?: number;
+        };
+        if (!Array.isArray(input.messages) || input.messages.length === 0) {
+          return Response.json({ error: "messages are required" }, { status: 400 });
+        }
+        const detail: string[] = [];
+        const maxTokens = input.maxTokens && input.maxTokens > 0 ? input.maxTokens : 1024;
+
+        // 1) Custom endpoint — OpenAI-compatible wire format (baseUrl from the
+        //    platform; key from BYOK settings, else MODEL_API_KEY on the runner).
+        if (input.model?.mode === "custom") {
+          const key = input.model.apiKey || env.MODEL_API_KEY;
+          if (key) {
+            try {
+              const endpoint = `${input.model.baseUrl.replace(/\/+$/, "")}/chat/completions`;
+              const res = await fetch(endpoint, {
+                method: "POST",
+                headers: {
+                  "content-type": "application/json",
+                  authorization: `Bearer ${key}`,
+                },
+                body: JSON.stringify({
+                  model: input.model.model,
+                  messages: input.messages,
+                  max_tokens: maxTokens,
+                }),
+              });
+              const text = await res.text();
+              if (res.ok) {
+                let parsed: { choices?: { message?: { content?: unknown } }[] } | null = null;
+                try {
+                  parsed = JSON.parse(text) as { choices?: { message?: { content?: unknown } }[] };
+                } catch {
+                  parsed = null;
+                }
+                const content = parsed?.choices?.[0]?.message?.content;
+                if (typeof content === "string" && content.length > 0) {
+                  return Response.json({
+                    content,
+                    source: "custom",
+                    model: input.model.model,
+                  });
+                }
+                detail.push(`custom endpoint: HTTP ${res.status} but no message content`);
+              } else {
+                detail.push(`custom endpoint: HTTP ${res.status} ${text.slice(0, 200)}`);
+              }
+            } catch (e) {
+              detail.push(`custom endpoint: ${e instanceof Error ? e.message : String(e)}`);
+            }
+          } else {
+            detail.push("custom endpoint: no API key (set one in settings or MODEL_API_KEY)");
+          }
+        }
+
+        // 2) Workers AI fallback — always tried when the custom path failed or
+        //    no custom endpoint is configured at all.
+        if (env.AI) {
+          const aiModel =
+            input.model?.mode === "workers-ai" ? input.model.model : DEFAULT_AI_MODEL;
+          try {
+            const out = (await (env.AI as {
+              run: (model: string, input: unknown) => Promise<unknown>;
+            }).run(aiModel, { messages: input.messages, max_tokens: maxTokens })) as {
+              response?: unknown;
+              result?: { response?: unknown };
+            };
+            const content = out?.response ?? out?.result?.response;
+            if (typeof content === "string" && content.length > 0) {
+              return Response.json({ content, source: "workers-ai", model: aiModel });
+            }
+            detail.push(`workers-ai (${aiModel}): empty response`);
+          } catch (e) {
+            detail.push(`workers-ai: ${e instanceof Error ? e.message : String(e)}`);
+          }
+        } else {
+          detail.push("workers-ai: env.AI binding is not configured");
+        }
+
+        // 3) Fail closed with every reason we collected.
+        return Response.json({ error: "no model configured", detail }, { status: 503 });
+      }
+
       if (url.pathname === "/run" && request.method === "POST") {
         const input = (await request.json()) as {
           repo: string;
@@ -491,6 +605,7 @@ export default {
           taskId?: string;
           agentId?: string;
           targetRef?: string;
+          model?: RunModelConfig;
         };
         if (!input.repo || !input.goal) {
           return Response.json({ error: "repo and goal are required" }, { status: 400 });
@@ -564,6 +679,10 @@ export default {
           paths,
           targetRef: input.targetRef ?? "main",
           edit: buildEdit(input.goal, paths),
+          // Per-run model instruction + the secret that lets the harness call
+          // /model from inside the container (both die with the sandbox).
+          model: input.model,
+          runnerSecret: env.RUNNER_SECRET,
         };
         const result = await sandbox.runAgent(config);
 

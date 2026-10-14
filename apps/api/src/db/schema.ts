@@ -216,3 +216,19 @@ export const runs = sqliteTable(
     index("idx_runs_repo").on(t.repoName, t.createdAt),
   ],
 );
+
+/**
+ * Platform settings: a tiny key/value store for operator configuration.
+ * Values are JSON documents owned by the settings module — the only reader
+ * and writer of `v` is `settings.service`, so secrets in here (the BYOK model
+ * key) never surface through generic routes.
+ */
+export const settings = sqliteTable("settings", {
+  /** Setting id, e.g. "model". */
+  k: text("k").primaryKey(),
+  /** JSON document. Shape owned by settings.service. */
+  v: text("v").notNull(),
+  /** First writer; later writes are gated by isOwner (admins always pass). */
+  createdBy: text("created_by"),
+  updatedAt: integer("updated_at").notNull(),
+});

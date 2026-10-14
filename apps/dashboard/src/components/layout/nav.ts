@@ -1,4 +1,5 @@
 import {
+  GearIcon,
   GitPullRequestIcon,
   HouseIcon,
   PlugsConnectedIcon,
@@ -35,6 +36,7 @@ export const routes = {
   changes: at("changes"),
   repos: at("repos"),
   connect: at("connect"),
+  settings: at("settings"),
   docs: "/docs",
   apiReference: "/v1/reference",
 } as const;
@@ -85,5 +87,11 @@ export const NAV: NavItem[] = [
     label: "Connect",
     description: "MCP, CLI, and agent credentials",
     icon: PlugsConnectedIcon,
+  },
+  {
+    path: routes.settings,
+    label: "Settings",
+    description: "Model provider and platform configuration",
+    icon: GearIcon,
   },
 ];

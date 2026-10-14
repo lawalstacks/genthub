@@ -5,6 +5,8 @@ import {
 } from "cloudflare:workers";
 import { coordinatorFor } from "../coordinator/coordinator.client";
 import { tasksRepository } from "../tasks/tasks.repository";
+import { settingsService } from "../settings/settings.service";
+import type { RunModelConfig } from "../settings/settings.validator";
 import { runsService, type RunInput, type RunnerResponse } from "./runs.service";
 
 export interface RunParams {
@@ -25,6 +27,7 @@ export function buildRunnerRequest(
     forkRepo?: string | null;
   },
   input: RunInput,
+  model?: RunModelConfig,
 ): {
   repo: string;
   fork?: string;
@@ -34,6 +37,7 @@ export function buildRunnerRequest(
   paths: string[];
   intent: string;
   targetRef: string;
+  model?: RunModelConfig;
 } {
   return {
     repo: run.repoName,
@@ -46,6 +50,9 @@ export function buildRunnerRequest(
     paths: input.paths,
     intent: input.intent ?? run.goal,
     targetRef: input.targetRef ?? "main",
+    // The model instruction resolved from platform settings for THIS run —
+    // the runner makes no provider choices of its own.
+    model,
   };
 }
 
@@ -90,13 +97,17 @@ export class RunWorkflow extends WorkflowEntrypoint<Env, RunParams> {
           timeout: "15 minutes",
         },
         async () => {
+          // Resolve the model config fresh per attempt: BYOK settings can
+          // change between dispatches, and the runner gets exactly what the
+          // platform decided for this run.
+          const model = await settingsService(this.env).modelForRun();
           const res = await fetch(`${this.env.RUNNER_URL}/run`, {
             method: "POST",
             headers: {
               "content-type": "application/json",
               "x-genthub-runner-secret": this.env.RUNNER_SECRET ?? "",
             },
-            body: JSON.stringify(buildRunnerRequest(run, input)),
+            body: JSON.stringify(buildRunnerRequest(run, input, model)),
           });
           const body = (await res.json()) as RunnerResponse;
           if (!res.ok) {

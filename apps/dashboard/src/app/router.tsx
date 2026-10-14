@@ -10,6 +10,7 @@ import { ChangesPage } from "../features/changes/ChangesPage";
 import { ReposPage } from "../features/repos/ReposPage";
 import { RepoDetailPage } from "../features/repos/RepoDetailPage";
 import { ConnectPage } from "../features/connect/ConnectPage";
+import { SettingsPage } from "../features/settings/SettingsPage";
 import { LandingPage } from "../features/landing/LandingPage";
 import { DocsPage } from "../features/docs/DocsPage";
 import { consoleBase, showLanding } from "../lib/app-config";
@@ -43,6 +44,7 @@ const router = createBrowserRouter([
       { path: "repos", element: <ReposPage /> },
       { path: "repos/:name", element: <RepoDetailPage /> },
       { path: "connect", element: <ConnectPage /> },
+      { path: "settings", element: <SettingsPage /> },
     ],
   },
   { path: "/docs", element: <DocsPage /> },
