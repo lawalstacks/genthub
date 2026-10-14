@@ -1,6 +1,7 @@
 import {
   GitPullRequestIcon,
   HouseIcon,
+  PlugsConnectedIcon,
   PulseIcon,
   StackIcon,
   UsersThreeIcon,
@@ -31,6 +32,7 @@ export const routes = {
   fleet: at("fleet"),
   changes: at("changes"),
   repos: at("repos"),
+  connect: at("connect"),
   docs: "/docs",
   apiReference: "/v1/reference",
 } as const;
@@ -69,5 +71,11 @@ export const NAV: NavItem[] = [
     label: "Repositories",
     description: "Repos and their coordination state",
     icon: StackIcon,
+  },
+  {
+    path: routes.connect,
+    label: "Connect",
+    description: "MCP, CLI, and agent credentials",
+    icon: PlugsConnectedIcon,
   },
 ];

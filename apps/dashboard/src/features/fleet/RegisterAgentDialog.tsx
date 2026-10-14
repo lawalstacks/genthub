@@ -1,15 +1,16 @@
 import { useState } from "react";
 import { Banner, Button, Dialog, Field, Input, Select, Text } from "@cloudflare/kumo";
 import { DialogHeader } from "../../components/ui/DialogHeader";
+import { CopyButton } from "../../components/ui/CopyButton";
 import { UsersThreeIcon } from "@phosphor-icons/react";
 import { useRegisterAgent } from "../../lib/api/mutations";
 import { useSession } from "../../lib/session";
 
 const TIERS = [
-  { label: "Tier 0 — untrusted", value: "0" },
-  { label: "Tier 1 — basic", value: "1" },
-  { label: "Tier 2 — trusted", value: "2" },
-  { label: "Tier 3 — admin", value: "3" },
+  { label: "Tier 0 (untrusted)", value: "0" },
+  { label: "Tier 1 (basic)", value: "1" },
+  { label: "Tier 2 (trusted)", value: "2" },
+  { label: "Tier 3 (privileged)", value: "3" },
 ];
 
 interface Props {
@@ -17,7 +18,7 @@ interface Props {
   onOpenChange: (open: boolean) => void;
 }
 
-/** Register an agent identity — everything that can hold a lease. */
+/** Register an agent identity: everything that can hold a lease. */
 export function RegisterAgentDialog({ open, onOpenChange }: Props) {
   const { user } = useSession();
   const register = useRegisterAgent();
@@ -26,12 +27,14 @@ export function RegisterAgentDialog({ open, onOpenChange }: Props) {
   const [tier, setTier] = useState("0");
   const [error, setError] = useState<string | null>(null);
   const [createdId, setCreatedId] = useState<string | null>(null);
+  const [token, setToken] = useState<string | null>(null);
 
   function reset() {
     setName("");
     setTier("0");
     setError(null);
     setCreatedId(null);
+    setToken(null);
     register.reset();
   }
 
@@ -40,6 +43,7 @@ export function RegisterAgentDialog({ open, onOpenChange }: Props) {
     try {
       const res = await register.mutateAsync({ name: name.trim(), trustTier: Number(tier) });
       setCreatedId(res.agent.id);
+      setToken(res.token ?? null);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not register agent");
     }
@@ -68,10 +72,22 @@ export function RegisterAgentDialog({ open, onOpenChange }: Props) {
             />
           </div>
         ) : createdId ? (
-          <div className="mt-4">
+          <div className="mt-4 flex flex-col gap-3">
             <Text size="sm">
               Registered. Agent id: <span className="font-mono">{createdId}</span>
             </Text>
+            {token ? (
+              <div className="flex flex-col gap-2">
+                <div className="flex items-center justify-between gap-2 overflow-hidden rounded-lg border border-kumo-hairline bg-kumo-recessed px-3 py-2">
+                  <span className="truncate font-mono text-xs text-kumo-strong">{token}</span>
+                  <CopyButton value={token} />
+                </div>
+                <Text size="sm" variant="secondary">
+                  This credential is shown once, so store it now. Rotate it any time from the Connect
+                  page.
+                </Text>
+              </div>
+            ) : null}
           </div>
         ) : (
           <form

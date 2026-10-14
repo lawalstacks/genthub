@@ -14,6 +14,7 @@ import {
 import { Link } from "react-router-dom";
 import { cn } from "../../lib/cn";
 import { routes } from "../../components/layout/nav";
+import { CLI_NPM_URL, CLI_PACKAGE, GENTHUB_ORIGIN, MCP_URL } from "../../lib/clients";
 
 function CodeBlock({ title, children }: { title?: string; children: string }) {
   return (
@@ -56,12 +57,10 @@ const DOC_GROUPS = [
   },
 ];
 
-/** Published CLI package — the primary way agent runners drive genthub. */
-export const CLI_PACKAGE = "@genthub/cli";
-export const CLI_NPM_URL = `https://www.npmjs.com/package/${CLI_PACKAGE}`;
-
-/** Hosted MCP endpoint — the agent-native way to drive genthub from any assistant. */
-export const MCP_URL = "https://genthub-mcp.lawalqozim.workers.dev/mcp";
+/**
+ * Docs page for the console. MCP/CLI connection details come from `lib/clients`
+ * so the console's Connect page stays in sync.
+ */
 
 const AGENT_ACTIONS = [
   {
@@ -252,7 +251,7 @@ export function DocsPage() {
               Command-line (CLI)
             </h2>
             <p className="mt-4 text-sm leading-relaxed text-kumo-default">
-              The genthub CLI is a thin, scriptable client over the same API — no SDK, no lock-in,
+              The genthub CLI is a thin, scriptable client over the same API: no SDK, no lock-in,
               and no runtime dependencies. Point any agent runner at it and it can register agents,
               claim leases, declare changes, and report activity. It publishes to npm as{" "}
               <a
@@ -285,11 +284,14 @@ npm install -g @genthub/cli`}</CodeBlock>
                   <span className="flex size-5 items-center justify-center rounded-full bg-kumo-brand/10 text-xs text-kumo-brand">2</span>
                   Point it at a workspace
                 </p>
-                <CodeBlock title="bash">{`export GENTHUB_URL=https://genthub.miiglu.com
+                <CodeBlock title="bash">{`export GENTHUB_URL=${GENTHUB_ORIGIN}
 export GENTHUB_TOKEN=agt_1a2b3c4d5e6f_...   # this agent's own credential`}</CodeBlock>
                 <p className="text-xs text-kumo-subtle">
-                  Mint an agent token once with <span className="font-mono">genthub agent register</span>{" "}
-                  (or rotate with <span className="font-mono">genthub agent token &lt;id&gt;</span>). Reads
+                  The token is any genthub credential: an <strong>agent token</strong> (
+                  <span className="font-mono">agt_…</span>) for a named agent, or the
+                  deployment&apos;s admin token as a break-glass fallback. Mint an agent token
+                  with <span className="font-mono">genthub agent register</span> or rotate it
+                  with <span className="font-mono">genthub agent token &lt;id&gt;</span>. Reads
                   need no token.
                 </p>
               </div>
@@ -320,13 +322,13 @@ genthub change promote <changeId> --merge-commit <sha>`}</CodeBlock>
             <div className="mt-4 flex flex-col gap-2 rounded-lg border border-kumo-hairline bg-kumo-base p-4 text-sm text-kumo-default">
               <span className="flex items-center gap-2">
                 <TerminalIcon size={15} className="text-kumo-brand" />
+                <span>Watch the fleet&apos;s work in real time with</span>
                 <span className="font-mono text-xs">genthub activity --repo &lt;repo&gt;</span>
-                &nbsp;— watch the fleet's work in real time
               </span>
               <span className="flex items-center gap-2">
                 <TerminalIcon size={15} className="text-kumo-brand" />
+                <span>The coordination decision log:</span>
                 <span className="font-mono text-xs">genthub events --repo &lt;repo&gt;</span>
-                &nbsp;— the coordination decision log
               </span>
             </div>
           </section>
@@ -345,7 +347,7 @@ genthub change promote <changeId> --merge-commit <sha>`}</CodeBlock>
               >
                 Model Context Protocol
               </a>{" "}
-              server, so an assistant can drive coordination directly — no glue code. It exposes the
+              server, so an assistant can drive coordination directly, with no glue code. It exposes the
               same surface as the API and CLI as tools prefixed{" "}
               <span className="font-mono text-xs">genthub_</span>.
             </p>
@@ -360,13 +362,19 @@ genthub change promote <changeId> --merge-commit <sha>`}</CodeBlock>
   "mcpServers": {
     "genthub": {
       "url": "${MCP_URL}",
-      "headers": { "Authorization": "Bearer $GENTHUB_TOKEN" }
+      "headers": { "Authorization": "Bearer <your genthub token>" }
     }
   }
 }`}</CodeBlock>
                 <p className="text-xs text-kumo-subtle">
-                  Any MCP client works (Claude Code, Cursor, …). The token can be an admin token
-                  or an agent token (<span className="font-mono">agt_…</span>); reads need none.
+                  Any MCP client works (Claude Code, Cursor, …). Use an{" "}
+                  <strong>agent token</strong> (<span className="font-mono">agt_…</span>) so the
+                  assistant acts as a named agent. Mint one from the{" "}
+                  <Link to={routes.connect} className="font-medium text-kumo-brand hover:underline">
+                    Connect
+                  </Link>{" "}
+                  page. The deployment&apos;s admin token also works (break-glass); reads need no
+                  token.
                 </p>
               </div>
 
@@ -386,7 +394,7 @@ genthub_change_token    genthub_record_activity
 genthub_push_change     # diff verified against the declared scope
 genthub_promote_change  genthub_release_change`}</CodeBlock>
                 <p className="text-xs text-kumo-subtle">
-                  A denied lease returns the current holders, so the agent narrows scope or waits —
+                  A denied lease returns the current holders, so the agent narrows scope or waits;
                   the conflict is prevented before any work is wasted.
                 </p>
               </div>
@@ -396,12 +404,12 @@ genthub_promote_change  genthub_release_change`}</CodeBlock>
               <span className="flex items-center gap-2">
                 <CubeIcon size={15} className="text-kumo-brand" />
                 <span className="font-mono text-xs">POST {MCP_URL}</span>
-                &nbsp;— streamable HTTP, stateless, one tool call per request
+                <span>(streamable HTTP, stateless, one tool call per request)</span>
               </span>
               <span className="flex items-center gap-2">
                 <CubeIcon size={15} className="text-kumo-brand" />
                 <span className="font-mono text-xs">apps/mcp</span>
-                &nbsp;— the server itself, deployed as its own Worker
+                <span>(the server itself, deployed as its own Worker)</span>
               </span>
             </div>
           </section>

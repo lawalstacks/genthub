@@ -109,7 +109,7 @@ export interface Agent {
 export type ActivityKind = "change" | "task" | "agent";
 
 /**
- * A single step in the high-frequency work log — the layer *under* coordination.
+ * A single step in the high-frequency work log, the layer *under* coordination.
  * Coarse milestones also arrive live on the WebSocket bus.
  */
 export interface Activity {
@@ -260,6 +260,13 @@ export interface LeaseToken {
   token: string;
   expiresAt: string;
   leaseExpiresAt: number;
+}
+
+/** A freshly minted agent credential, returned once with its display prefix. */
+export interface MintedAgentToken {
+  token: string;
+  prefix: string;
+  agent: Agent;
 }
 
 export interface ReviewSignals {

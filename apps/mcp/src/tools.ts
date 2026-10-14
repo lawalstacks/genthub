@@ -11,7 +11,7 @@ import { GenthubApiError, type ApiClient } from "./client";
  *
  * Read tools are public; write tools require the caller's token and fail with a
  * structured `lease_denied` (including the current holders) when another agent
- * holds overlapping scope — which is the whole point.
+ * holds overlapping scope, which is the whole point.
  */
 
 type ToolResult = { content: Array<{ type: "text"; text: string }>; isError?: boolean };
@@ -52,7 +52,7 @@ function requireToken(api: ApiClient): ToolResult | null {
     content: [
       {
         type: "text",
-        text: "This tool needs a genthub token. Send it as `Authorization: Bearer <token>` (or `?token=`) — either an admin token or an agent token (`agt_…`).",
+        text: "This tool needs a genthub token. Send it as `Authorization: Bearer <token>` (or `?token=`). Use either an admin token or an agent token (`agt_…`).",
       },
     ],
     isError: true,
@@ -128,7 +128,7 @@ export function registerTools(server: McpServer, api: ApiClient): void {
     "genthub_agent_token",
     {
       description:
-        "Mint (rotate) an agent's token (`agt_…`). Returns the secret once — store it as the agent's credential.",
+        "Mint (rotate) an agent's token (`agt_…`). Returns the secret once; store it as the agent's credential.",
       inputSchema: { agentId: z.string() },
     },
     ({ agentId }) => {
@@ -212,7 +212,7 @@ export function registerTools(server: McpServer, api: ApiClient): void {
     "genthub_declare_change",
     {
       description:
-        "Declare an intent and attempt an ATOMIC scoped lease. If another agent holds overlapping scope, the lease is DENIED and the current holders are returned — do not retry blindly; narrow your scope or wait.",
+        "Declare an intent and attempt an ATOMIC scoped lease. If another agent holds overlapping scope, the lease is DENIED and the current holders are returned. Do not retry blindly; narrow your scope or wait.",
       inputSchema: {
         taskId: z.string(),
         agentId: z.string(),

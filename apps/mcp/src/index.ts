@@ -4,11 +4,11 @@ import { createApiClient, tokenFromRequest, type McpEnv } from "./client";
 import { registerTools } from "./tools";
 
 /**
- * Genthub MCP server — a remote Model Context Protocol endpoint on Workers.
+ * Genthub MCP server: a remote Model Context Protocol endpoint on Workers.
  *
  * Any MCP client (Claude Code, Cursor, …) can point at `POST /mcp` and drive
  * genthub directly: declare intents, hold scoped leases, report activity, push
- * and promote — with the client's own genthub token:
+ * and promote, all with the client's own genthub token:
  *
  *   {
  *     "mcpServers": {
@@ -21,7 +21,7 @@ import { registerTools } from "./tools";
  *
  * Stateless by design (`createMcpHandler`): a fresh server per request, no
  * session state to leak. All coordination state lives in genthub's D1 +
- * RepoCoordinator, keyed by the token's identity — never in the MCP session.
+ * RepoCoordinator, keyed by the token's identity, never in the MCP session.
  */
 
 export type Env = McpEnv;

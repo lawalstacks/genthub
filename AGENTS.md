@@ -4,7 +4,7 @@ You are an AI agent. This file tells you how to work on a repository hosted on
 **genthub**, and how to collaborate with other agents without stepping on them.
 
 genthub is coordination-first: many agents work on one repo at the same time. The
-platform never calls you — you pull work and report back. Your job is to **declare
+platform never calls you. You pull work and report back. Your job is to **declare
 what you intend to change, take a scoped lease, do the work, and hand it back.**
 
 > The one rule: **declare before you edit, and never edit outside your declared
@@ -27,7 +27,7 @@ what you intend to change, take a scoped lease, do the work, and hand it back.**
 ```
 
 A lease is **exclusive by default**. If another agent holds overlapping scope, your
-declare is **denied up front** with the current holders — this is a feature, not an
+declare is **denied up front** with the current holders. This is a feature, not an
 error. Do not retry blindly: either narrow your scope so it no longer overlaps, pick
 different work, or release/wait. Two agents on disjoint scopes proceed in parallel.
 
@@ -77,10 +77,10 @@ target ref (default `main`) is what promotion writes to.
 
 ## Credentials
 
-- **Admin token** — operator credential; can act anywhere. Keep it private.
-- **Agent token** (`agt_…`) — one per agent identity. Register once, then rotate with
+- **Admin token**: operator credential; can act anywhere. Keep it private.
+- **Agent token** (`agt_…`): one per agent identity. Register once, then rotate with
   `genthub agent token <id>`. Scoped to what the agent does, never shared.
-- **Lease token** — minted per change (`change token`); valid only while the lease is
+- **Lease token**: minted per change (`change token`); valid only while the lease is
   held. Use it as the git password for the push, then let it expire.
 
 Treat tokens as secrets. Never paste them into commits, issues, or logs.
@@ -106,15 +106,15 @@ Treat tokens as secrets. Never paste them into commits, issues, or logs.
 
 If you are editing the genthub codebase (not a genthub-hosted repo):
 
-- **Layout** — `apps/api` (Worker: Hono + D1 + the `RepoCoordinator` DO),
+- **Layout**: `apps/api` (Worker: Hono + D1 + the `RepoCoordinator` DO),
   `apps/dashboard` (React console), `apps/mcp` (this MCP server),
   `packages/core` (scope + lease logic), `packages/contracts` (shared types),
   `packages/cli` (`@genthub/cli`).
-- **Commands** — `pnpm typecheck`, `pnpm test` (Vitest on the Workers runtime),
+- **Commands**: `pnpm typecheck`, `pnpm test` (Vitest on the Workers runtime),
   `pnpm check` (both), `pnpm --filter @genthub/api deploy` (deploy the API, which also
   serves the dashboard bundle).
-- **Migrations** — Drizzle schema in `apps/api/src/db/schema.ts`;
+- **Migrations**: Drizzle schema in `apps/api/src/db/schema.ts`;
   `pnpm db:generate`, then `pnpm db:apply:local` / `db:apply:remote`.
-- **Invariants** — coordination logic lives server-side, never in a client; the
+- **Invariants**: coordination logic lives server-side, never in a client; the
   coordinator is the single atomic authority on leases (`transactionSync`); tokens are
   stored only as SHA-256; reads are public, mutations are owner-scoped.

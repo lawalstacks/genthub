@@ -5,6 +5,7 @@ import type {
   Agent,
   DeclaredChange,
   LeaseToken,
+  MintedAgentToken,
   MintedRepo,
   MintedToken,
   PromoteResult,
@@ -14,7 +15,7 @@ import type {
 } from "./types";
 
 /**
- * Write surface — the console's action layer. Every mutation goes through
+ * Write surface: the console's action layer. Every mutation goes through
  * `apiFetch` (same-origin, cookie-authenticated) and invalidates the read keys
  * it can affect, so the live console updates without a manual refresh.
  *
@@ -60,7 +61,23 @@ export function useRegisterAgent() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (input: { name: string; trustTier?: number }) =>
-      apiFetch<{ agent: Agent }>("/agents", { method: "POST", body: JSON.stringify(input) }),
+      apiFetch<{ agent: Agent; token?: string }>("/agents", {
+        method: "POST",
+        body: JSON.stringify(input),
+      }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.agents }),
+  });
+}
+
+/**
+ * Mint or rotate an agent credential. The plaintext token is returned exactly
+ * once, so the caller must show it immediately and never re-fetch it.
+ */
+export function useMintAgentToken() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (agentId: string) =>
+      apiFetch<MintedAgentToken>(`/agents/${agentId}/token`, { method: "POST" }),
     onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.agents }),
   });
 }
@@ -151,7 +168,7 @@ export function usePromoteChange() {
       qc.invalidateQueries({ queryKey: ["changes"] });
       qc.invalidateQueries({ queryKey: queryKeys.leases(input.repo) });
       qc.invalidateQueries({ queryKey: queryKeys.eventsRoot(input.repo) });
-      // The default branch moved — the whole repo read surface is stale.
+      // The default branch moved, so the whole repo read surface is stale.
       qc.invalidateQueries({ queryKey: ["repo", input.repo] });
     },
   });
