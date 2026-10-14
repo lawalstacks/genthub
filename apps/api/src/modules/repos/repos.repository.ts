@@ -365,6 +365,27 @@ export function reposRepository(env: Env) {
     },
 
     /**
+     * Is the repo seeded — does it have at least one commit?
+     *
+     * A freshly created Artifacts repo is a valid repo with zero commits, and an
+     * agent run cannot merge into a ref that does not exist yet. This is the
+     * server-side probe for that precondition; seeding itself is a git write the
+     * API cannot perform (a Worker), so it is an explicit operator step.
+     *
+     * Uses the Artifacts binding's `log()` rather than a git ref advertisement:
+     * a direct binding call, no network round-trip, and an unseeded repo simply
+     * reports an empty history.
+     */
+    async isSeeded(repoName: string): Promise<boolean> {
+      try {
+        const commits = await env.ARTIFACTS.get(repoName).then((h) => h.log({ limit: 1 }));
+        return commits.length > 0;
+      } catch {
+        return false; // repo lookup failed: treat as absent (and therefore unseeded)
+      }
+    },
+
+    /**
      * List a directory at a ref. Resolves the ref to a commit, walks the path
      * segments to the target tree, and returns its immediate children. Returns
      * null when the ref or any path segment cannot be resolved.

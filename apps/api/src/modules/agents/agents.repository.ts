@@ -20,17 +20,28 @@ export function agentsRepository(env: Env) {
       id: string;
       name: string;
       trustTier: number;
+      allowedScopes?: string | null;
       createdBy?: string | null;
       createdAt: number;
-    }) =>
-      db
+    }) => {
+      const set: Record<string, unknown> = {
+        name: row.name,
+        trustTier: row.trustTier,
+      };
+      // Only overwrite the lane when a caller explicitly provides one, so a
+      // re-register does not silently widen it.
+      if (row.allowedScopes !== undefined) {
+        set.allowedScopes = row.allowedScopes;
+      }
+      return db
         .insert(agents)
         .values(row)
         .onConflictDoUpdate({
           target: agents.id,
-          set: { name: row.name, trustTier: row.trustTier },
+          set,
         })
-        .returning(),
+        .returning();
+    },
 
     /** Store (or rotate) an agent's credential hash + display prefix. */
     setToken: (id: string, token: { hash: string; prefix: string; createdAt: number }) =>

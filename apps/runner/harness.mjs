@@ -151,6 +151,10 @@ async function main() {
   }
 
   // 8. Merge into the target ref and push it (this is the real reintegration).
+  //    The target ref is guaranteed to exist: the API refuses to dispatch to a
+  //    repo with no commits (`repo_unseeded`), and seeding is an explicit
+  //    operator step (POST /v1/repos/{name}/seed). The harness never decides
+  //    whether to bootstrap a repository.
   git(["fetch", "origin", targetRef, "--depth", "1"]);
   git(["checkout", "-B", targetRef, `origin/${targetRef}`]);
   git([

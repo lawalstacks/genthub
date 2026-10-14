@@ -14,6 +14,8 @@ import {
   MintTokenBody,
   MintedRepoSchema,
   MintedTokenSchema,
+  RepoSeededSchema,
+  SeedRepoBody,
   RepoBlobSchema,
   RepoBranchesSchema,
   RepoCommitDetailSchema,
@@ -199,6 +201,52 @@ reposRouter.openapi(mintRoute, async (c) => {
   const actor = c.get("actor");
   const minted = await reposService(c.env).mintToken(name, scope, ttl, actor);
   return c.json({ repo: name, scope, ...minted }, 201);
+});
+
+// POST /v1/repos/{name}/seed — create the first commit on an empty repo
+const seedRoute = createRoute({
+  method: "post",
+  path: "/{name}/seed",
+  tags: ["repos"],
+  summary: "Seed an empty repository",
+  description:
+    "Creates the first commit (a README by default) on the target ref so runs have a ref to merge into. " +
+    "Dispatch and fleet return `repo_unseeded` until a repo has one commit. " +
+    "Idempotent: an already-seeded repo reports `seeded: false` and is left untouched. " +
+    "Owner-only (admin break-glass allowed).",
+  middleware: [requireActor],
+  request: {
+    params: RepoNameParam,
+    body: { content: { "application/json": { schema: SeedRepoBody } } },
+  },
+  responses: {
+    200: {
+      description: "Seeded, or already seeded",
+      content: { "application/json": { schema: RepoSeededSchema } },
+    },
+    400: { description: "Bad request", content: { "application/json": { schema: ErrorSchema } } },
+    401: { description: "Unauthorized", content: { "application/json": { schema: ErrorSchema } } },
+    403: {
+      description: "Forbidden — not the owner",
+      content: { "application/json": { schema: ErrorSchema } },
+    },
+    404: { description: "Not found", content: { "application/json": { schema: ErrorSchema } } },
+    409: {
+      description: "Repo is read-only (`repo_read_only`)",
+      content: { "application/json": { schema: ErrorSchema } },
+    },
+    502: {
+      description: "Seeding failed in the runner (`seed_failed`)",
+      content: { "application/json": { schema: ErrorSchema } },
+    },
+  },
+});
+
+reposRouter.openapi(seedRoute, async (c) => {
+  const { name } = c.req.valid("param");
+  const body = c.req.valid("json");
+  const actor = c.get("actor");
+  return c.json(await reposService(c.env).seed(name, body, actor), 200);
 });
 
 // GET /v1/repos/{name} — repo metadata (public)

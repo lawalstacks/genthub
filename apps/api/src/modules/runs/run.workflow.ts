@@ -12,6 +12,34 @@ export interface RunParams {
 }
 
 /**
+ * The POST /run request body, built from a persisted run. Exported so the
+ * agent-identity plumbing (declared `agentId` → runner credential) is covered by
+ * a unit test instead of only by a live sandbox run.
+ */
+export function buildRunnerRequest(
+  run: { repoName: string; taskId: string; goal: string; agentId: string | null },
+  input: RunInput,
+): {
+  repo: string;
+  goal: string;
+  taskId: string;
+  agentId?: string;
+  paths: string[];
+  intent: string;
+  targetRef: string;
+} {
+  return {
+    repo: run.repoName,
+    goal: run.goal,
+    taskId: run.taskId,
+    agentId: run.agentId ?? undefined,
+    paths: input.paths,
+    intent: input.intent ?? run.goal,
+    targetRef: input.targetRef ?? "main",
+  };
+}
+
+/**
  * RunWorkflow — the durable state machine for one managed run.
  *
  * Queue admission (see the queue consumer in the Worker entry) hands us a
@@ -58,14 +86,7 @@ export class RunWorkflow extends WorkflowEntrypoint<Env, RunParams> {
               "content-type": "application/json",
               "x-genthub-runner-secret": this.env.RUNNER_SECRET ?? "",
             },
-            body: JSON.stringify({
-              repo: run.repoName,
-              goal: run.goal,
-              taskId: run.taskId,
-              paths: input.paths,
-              intent: input.intent ?? run.goal,
-              targetRef: input.targetRef ?? "main",
-            }),
+            body: JSON.stringify(buildRunnerRequest(run, input)),
           });
           const body = (await res.json()) as RunnerResponse;
           if (!res.ok) {

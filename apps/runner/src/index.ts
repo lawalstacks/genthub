@@ -8,8 +8,6 @@ const WORKSPACE_DIRECTORY = "/workspace";
  * reclaims a container if the Worker dies mid-run and never reaches `reset()`.
  */
 const INACTIVITY_BACKSTOP_MS = 2 * 60 * 1_000;
-/** The identity the managed runner acts as when it declares changes. */
-const RUNNER_AGENT_ID = "runner-managed";
 
 interface Env {
   SANDBOX: DurableObjectNamespace<RunnerSandbox>;
@@ -193,23 +191,53 @@ async function api(
 }
 
 /**
- * Register (idempotently) the managed runner identity and mint a fresh agent
- * credential for this run. The token is returned exactly once; we never log it.
+ * Attach an identity to this run and get its credential.
+ *
+ * Each run holds its OWN credential:
+ * - An assigned identity (fan-out item, task assignee) authenticates as itself.
+ * - With no identity, a fresh `runner-<run8>` one is registered, so concurrent
+ *   runs never share — or rotate — each other's credential.
+ *
+ * The raw token is returned exactly once; we never log it.
  */
-async function ensureAgent(env: Env): Promise<{ agentId: string; token: string }> {
-  const agentId = RUNNER_AGENT_ID;
-  await api(env, "/v1/agents", "POST", {
+async function ensureAgent(
+  env: Env,
+  opts: { agentId?: string; runId: string; paths: string[] },
+): Promise<{ agentId: string; token: string }> {
+  if (opts.agentId) {
+    // The identity already exists (dispatch validated it); issue its run
+    // credential without rewriting its profile.
+    const minted = await api(env, `/v1/agents/${opts.agentId}/token`, "POST");
+    if (!minted.ok) {
+      throw new Error(`agent token mint failed: ${minted.status} ${JSON.stringify(minted.body)}`);
+    }
+    const token = (minted.body as { token?: string }).token;
+    if (!token) throw new Error("agent token mint returned no token");
+    return { agentId: opts.agentId, token };
+  }
+
+  const agentId = `runner-${opts.runId.slice(0, 8)}`;
+  // Registered with the run's lane as its capability ceiling: this credential
+  // may only declare work inside these paths.
+  const registered = await api(env, "/v1/agents", "POST", {
     id: agentId,
-    name: "Managed Runner",
+    name: `Managed runner ${opts.runId.slice(0, 8)}`,
     trustTier: 2,
+    allowedScopes: opts.paths,
   });
+  if (!registered.ok) {
+    throw new Error(`agent register failed: ${registered.status} ${JSON.stringify(registered.body)}`);
+  }
+  const token = (registered.body as { token?: string }).token;
+  if (token) return { agentId, token };
+
+  // Re-ran a leftover per-run identity: rotate rather than reuse a lost secret.
   const minted = await api(env, `/v1/agents/${agentId}/token`, "POST");
-  if (!minted.ok) {
+  const rotated = (minted.body as { token?: string }).token;
+  if (!minted.ok || !rotated) {
     throw new Error(`agent token mint failed: ${minted.status} ${JSON.stringify(minted.body)}`);
   }
-  const token = (minted.body as { token?: string }).token;
-  if (!token) throw new Error("agent token mint returned no token");
-  return { agentId, token };
+  return { agentId, token: rotated };
 }
 
 /** Turn a goal into a real file edit. Deterministic today; model-driven next. */
@@ -241,12 +269,14 @@ function buildEdit(
 }
 
 /**
- * Mint a short-lived read token for a repo and return it with the git remote.
- * Reads are public on genthub; only the token endpoint matters here.
+ * Mint a short-lived scoped git token for a repo and return it with the remote.
+ * Reads are public on genthub; write tokens are owner-gated, so this always
+ * authenticates with the deployment's admin token.
  */
-async function mintReadToken(
+async function mintToken(
   env: Env,
   repo: string,
+  scope: "read" | "write" = "read",
 ): Promise<{ remote: string; token: string }> {
   const metaRes = await fetch(`${env.GENTHUB_URL}/v1/repos/${repo}`);
   if (!metaRes.ok) throw new Error(`repo lookup failed: ${metaRes.status}`);
@@ -261,7 +291,7 @@ async function mintReadToken(
         ? { authorization: `Bearer ${env.GENTHUB_TOKEN}` }
         : {}),
     },
-    body: JSON.stringify({ scope: "read", ttl: 300 }),
+    body: JSON.stringify({ scope, ttl: 300 }),
   });
   if (!tokenRes.ok) throw new Error(`token mint failed: ${tokenRes.status}`);
   const { token } = (await tokenRes.json()) as { token: string };
@@ -283,7 +313,8 @@ export default {
       if (
         url.pathname === "/smoke" ||
         url.pathname === "/smoke/clone" ||
-        url.pathname === "/run"
+        url.pathname === "/run" ||
+        (url.pathname === "/seed" && request.method === "POST")
       ) {
         const denied = requireRunnerSecret(request, env);
         if (denied) return denied;
@@ -302,7 +333,7 @@ export default {
       // from inside the container.
       if (url.pathname === "/smoke/clone") {
         const repo = url.searchParams.get("repo") ?? "genthub-demo";
-        const { remote, token } = await mintReadToken(env, repo);
+        const { remote, token } = await mintToken(env, repo, "read");
         const sandbox = env.SANDBOX.getByName(`clone-${repo}`);
         const header = `Basic ${btoa(`x:${token}`)}`;
         const result = await sandbox.exec(
@@ -316,6 +347,118 @@ export default {
         return Response.json({ repo, remote, ...result });
       }
 
+      // Seed an empty repo: create its first commit and push the target ref.
+      //
+      // This is repo-admin git work, not an agent task — no declare, no lease,
+      // no model, no scope, so no agent ever "owns" a repository's root commit.
+      // The API owns the decision (it detects an unseeded repo and refuses to
+      // dispatch); a Worker cannot write git content, so it hands the dumb git
+      // execution here. The container is destroyed in `finally`, so seeding
+      // never leaves a warm sandbox behind.
+      if (url.pathname === "/seed" && request.method === "POST") {
+        const input = (await request.json().catch(() => ({}))) as {
+          repo?: string;
+          targetRef?: string;
+          files?: Record<string, string>;
+        };
+        if (!input.repo) {
+          return Response.json({ error: "repo is required" }, { status: 400 });
+        }
+        const targetRef = input.targetRef ?? "main";
+        const files: Record<string, string> = { ...(input.files ?? {}) };
+        // These strings are interpolated into shell commands: accept a
+        // conservative charset (mirrors the API's repo-name rules) and reject
+        // relative traversal.
+        const safe = (v: string) =>
+          /^[A-Za-z0-9.][A-Za-z0-9._/-]*$/.test(v) &&
+          !v.split("/").some((seg) => seg === "." || seg === "..");
+        if (!safe(targetRef)) {
+          return Response.json({ error: "invalid targetRef" }, { status: 400 });
+        }
+        for (const path of Object.keys(files)) {
+          if (!safe(path)) {
+            return Response.json({ error: `invalid file path: ${path}` }, { status: 400 });
+          }
+        }
+        // A commit needs content; default to a README so a seed always lands.
+        if (!Object.keys(files).length) {
+          files["README.md"] =
+            `# ${input.repo}\n\nSeeded by Genthub: the first commit, so runs have ` +
+            `a ${targetRef} to merge into.\n`;
+        }
+
+        const { remote, token } = await mintToken(env, input.repo, "write");
+        const header = `Basic ${btoa(`x:${token}`)}`;
+        const auth = `-c http.extraHeader='Authorization: ${header}'`;
+        const sandbox = env.SANDBOX.getByName(`seed-${input.repo}`);
+        const dir = "/workspace/seedrepo";
+        try {
+          // Idempotent: if the ref already exists there is nothing to seed.
+          // `--exit-code` reports "no matching ref" as exit 2, anything else
+          // (auth, transport) as a failure we must not paper over.
+          const probe = await sandbox.exec(
+            `git ${auth} ls-remote --exit-code --heads '${remote}' '${targetRef}'`,
+          );
+          if (probe.exitCode === 0) {
+            return Response.json({ repo: input.repo, ref: targetRef, seeded: false });
+          }
+          if (probe.exitCode !== 2) {
+            return Response.json(
+              { error: "ref probe failed", stderr: probe.stderr.slice(-2_000) },
+              { status: 502 },
+            );
+          }
+
+          await sandbox.exec(`rm -rf '${dir}' && git init -q -b '${targetRef}' '${dir}'`);
+          const parentDirs = new Set<string>();
+          for (const p of Object.keys(files)) {
+            const i = p.lastIndexOf("/");
+            if (i > 0) parentDirs.add(`${dir}/${p.slice(0, i)}`);
+          }
+          if (parentDirs.size) {
+            await sandbox.exec(
+              `mkdir -p ${[...parentDirs].map((d) => `'${d}'`).join(" ")}`,
+            );
+          }
+          for (const [path, content] of Object.entries(files)) {
+            await sandbox.writeFile(`${dir}/${path}`, content);
+          }
+
+          const pushed = await sandbox.exec(
+            [
+              "set -e",
+              `cd '${dir}'`,
+              "git -c user.email=genthub@miiglu.com -c user.name=genthub add -A",
+              "git -c user.email=genthub@miiglu.com -c user.name=genthub commit -q -m 'chore: seed repository'",
+              `git ${auth} push -q origin 'HEAD:refs/heads/${targetRef}'`,
+            ].join(" && "),
+          );
+          if (pushed.exitCode !== 0) {
+            // A concurrent seed may have won the race; the ref exists either
+            // way, so report the repo as seeded rather than failing.
+            const again = await sandbox.exec(
+              `git ${auth} ls-remote --exit-code --heads '${remote}' '${targetRef}'`,
+            );
+            if (again.exitCode === 0) {
+              return Response.json({ repo: input.repo, ref: targetRef, seeded: false });
+            }
+            return Response.json(
+              { error: "seed push failed", stderr: pushed.stderr.slice(-2_000) },
+              { status: 502 },
+            );
+          }
+          const head = await sandbox.exec(`cd '${dir}' && git rev-parse HEAD`);
+          return Response.json({
+            repo: input.repo,
+            ref: targetRef,
+            seeded: true,
+            commit: head.stdout.trim(),
+          });
+        } finally {
+          await sandbox.reset();
+        }
+      }
+
       // Run one real agent: declare a scoped intent, take a lease, clone, edit,
       // commit, push, validate, merge, promote. Returns the harness result.
       if (url.pathname === "/run" && request.method === "POST") {
@@ -325,6 +468,7 @@ export default {
           paths?: string[];
           intent?: string;
           taskId?: string;
+          agentId?: string;
           targetRef?: string;
         };
         if (!input.repo || !input.goal) {
@@ -332,6 +476,7 @@ export default {
         }
         const paths = input.paths?.length ? input.paths : ["src/notes"];
         const intent = input.intent ?? input.goal;
+        const runId = crypto.randomUUID();
 
         let taskId = input.taskId;
         if (!taskId) {
@@ -345,7 +490,12 @@ export default {
           taskId = (created.body as { task: { id: string } }).task.id;
         }
 
-        const { agentId, token: agentToken } = await ensureAgent(env);
+        // One credential per run, scoped to this run's lane (see ensureAgent).
+        const { agentId, token: agentToken } = await ensureAgent(env, {
+          agentId: input.agentId,
+          runId,
+          paths,
+        });
 
         const meta = await api(env, `/v1/repos/${input.repo}`);
         if (!meta.ok) {
@@ -362,7 +512,6 @@ export default {
           );
         }
 
-        const runId = crypto.randomUUID();
         const sandbox = env.SANDBOX.getByName(`run-${runId}`);
         const config: RunConfig = {
           apiUrl: env.GENTHUB_URL,

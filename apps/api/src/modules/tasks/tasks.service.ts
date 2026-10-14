@@ -4,6 +4,7 @@ import type { CreateTaskInput } from "./tasks.types";
 import { tasksRepository } from "./tasks.repository";
 import { agentsService } from "../agents/agents.service";
 import { runsService } from "../runs/runs.service";
+import { reposRepository } from "../repos/repos.repository";
 
 /**
  * Allowed task status transitions. Terminal states (`done`, `cancelled`) cannot
@@ -76,7 +77,13 @@ export function tasksService(env: Env) {
      */
     async dispatch(
       id: string,
-      input: { repo?: string; paths?: string[]; intent?: string; targetRef?: string },
+      input: {
+        repo?: string;
+        agentId?: string;
+        paths: string[];
+        intent?: string;
+        targetRef?: string;
+      },
       actor?: Actor,
     ) {
       const [task] = await repo.findById(id);
@@ -87,14 +94,35 @@ export function tasksService(env: Env) {
       if (!repoName) {
         throw AppError.badRequest("task has no baseline repo; pass `repo` in the body");
       }
-      // Whole-repo scope by default; callers should narrow it when they can.
-      const paths = input.paths?.length ? input.paths : ["/"];
+      if (!input.paths.length) {
+        throw AppError.badRequest("`paths` is required: dispatch narrows scope, never the whole repo");
+      }
+      // A run merges into the target ref, which requires the repo to have at
+      // least one commit. Detect that here, in the API, so the failure is an
+      // actionable 409 rather than a `git fetch` crash inside a sandbox.
+      if (!(await reposRepository(env).isSeeded(repoName))) {
+        throw AppError.conflict(
+          `repo "${repoName}" has no commits yet; seed it first (POST /v1/repos/${repoName}/seed) before dispatching`,
+          "repo_unseeded",
+        );
+      }
+      // The run executes under this identity: explicit choice > assignee > fresh.
+      const agentId = input.agentId ?? task.assigneeAgentId ?? undefined;
+      if (agentId) {
+        const agent = await agentsService(env).get(agentId);
+        if (!agent) throw AppError.notFound("agent not found");
+      }
 
       const run = await runsService(env).createForTask({
         taskId: id,
         repoName,
         goal: task.goal,
-        input: { paths, intent: input.intent, targetRef: input.targetRef },
+        agentId: agentId ?? null,
+        input: {
+          paths: input.paths,
+          intent: input.intent,
+          targetRef: input.targetRef,
+        },
         createdBy: createdByOf(actor),
       });
       await env.RUN_QUEUE.send({ runId: run.id });

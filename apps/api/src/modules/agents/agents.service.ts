@@ -2,6 +2,7 @@ import { agentsRepository } from "./agents.repository";
 import type { CreateAgentInput } from "./agents.types";
 import { requireOwnership, createdByOf, type Actor } from "../../lib/actor";
 import { mintAgentToken } from "../../lib/agent-auth";
+import { parseStringArray } from "../../lib/json";
 import { AppError } from "../../lib/errors";
 
 /** Agent row shape as exposed to clients — never includes the token hash. */
@@ -9,6 +10,8 @@ export interface PublicAgent {
   id: string;
   name: string;
   trustTier: number;
+  /** Path prefixes this agent may declare work in. Empty = whole repo. */
+  allowedScopes: string[];
   /** Non-secret display label for a configured credential, or null. */
   tokenPrefix: string | null;
   createdAt: number;
@@ -18,6 +21,7 @@ type AgentRow = {
   id: string;
   name: string;
   trustTier: number;
+  allowedScopes: string | null;
   tokenHash: string | null;
   tokenPrefix: string | null;
   createdAt: number;
@@ -28,6 +32,7 @@ function publicAgent(row: AgentRow): PublicAgent {
     id: row.id,
     name: row.name,
     trustTier: row.trustTier,
+    allowedScopes: parseStringArray(row.allowedScopes),
     tokenPrefix: row.tokenPrefix,
     createdAt: row.createdAt,
   };
@@ -60,18 +65,21 @@ export function agentsService(env: Env) {
       const id = input.id ?? crypto.randomUUID();
       const [existing] = await repo.findById(id);
       if (existing) requireOwnership(actor, existing.createdBy);
+
       const [registered] = await repo.register({
         id,
         name: input.name,
         trustTier: input.trustTier ?? 0,
+        allowedScopes:
+          input.allowedScopes !== undefined ? JSON.stringify(input.allowedScopes) : undefined,
         createdBy: createdByOf(actor) ?? null,
         createdAt: existing?.createdAt ?? Date.now(),
       });
 
       if (existing?.tokenHash) {
-        return { agent: publicAgent(registered) };
+        return { agent: publicAgent(registered as AgentRow) };
       }
-      return mintFor(registered);
+      return mintFor(registered as AgentRow);
     },
 
     /** Mint or rotate an agent credential. Owner/admin only; the raw token is
@@ -83,7 +91,7 @@ export function agentsService(env: Env) {
       const [existing] = await repo.findById(id);
       if (!existing) throw AppError.notFound("agent not found");
       requireOwnership(actor, existing.createdBy);
-      const { agent, token, prefix } = await mintFor(existing);
+      const { agent, token, prefix } = await mintFor(existing as AgentRow);
       return { token, prefix: prefix!, agent };
     },
   };
@@ -103,6 +111,6 @@ export function agentsService(env: Env) {
       prefix: minted.prefix,
       createdAt: Date.now(),
     });
-    return { agent: publicAgent(updated), token: minted.token, prefix: minted.prefix };
+    return { agent: publicAgent(updated as AgentRow), token: minted.token, prefix: minted.prefix };
   }
 }

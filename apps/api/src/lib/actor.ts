@@ -6,6 +6,7 @@ import { isAgentToken, parseAgentToken, verifyAgentSecret } from "./agent-auth";
 import { SESSION_COOKIE, verifySessionCookie } from "./session";
 import { authRepository } from "../modules/auth/auth.repository";
 import { agentsRepository } from "../modules/agents/agents.repository";
+import { parseStringArray } from "./json";
 
 /**
  * Actor identity for mutations. Three ways in, all funneled to a single shape:
@@ -19,7 +20,16 @@ import { agentsRepository } from "../modules/agents/agents.repository";
 export type Actor =
   | { kind: "admin" }
   | { kind: "user"; user: { id: string; email: string; handle: string; createdAt: number } }
-  | { kind: "agent"; agent: { id: string; name: string; trustTier: number } };
+  | {
+      kind: "agent";
+      agent: {
+        id: string;
+        name: string;
+        trustTier: number;
+        /** Lane the agent's credential is permitted to act in. Empty = whole repo. */
+        allowedScopes: string[];
+      };
+    };
 
 /** Seed #2: derive the authorship stamp from the current actor (null for admin/scripts). */
 export function createdByOf(actor: Actor | undefined): string | undefined {
@@ -68,7 +78,12 @@ export async function resolveActor(c: AuthContext): Promise<Actor> {
           if (agent?.tokenHash && (await verifyAgentSecret(parsed.secret, agent.tokenHash))) {
             return {
               kind: "agent",
-              agent: { id: agent.id, name: agent.name, trustTier: agent.trustTier },
+              agent: {
+                id: agent.id,
+                name: agent.name,
+                trustTier: agent.trustTier,
+                allowedScopes: parseStringArray(agent.allowedScopes),
+              },
             };
           }
         }

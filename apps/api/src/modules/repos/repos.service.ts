@@ -175,6 +175,80 @@ export function reposService(env: Env) {
       }
     },
 
+    /**
+     * Seed an empty repo with its first commit.
+     *
+     * A run merges into the target ref, so a repo with zero commits cannot be
+     * dispatched — fleet/dispatch return `repo_unseeded` until it has one. A
+     * Worker cannot write git content (the Artifacts binding is read-only for
+     * content), so the push runs in the runner's container as a dumb repo-admin
+     * job: no declare, no lease, no model, so no agent ever owns a repository's
+     * root commit. This method owns the decision — existence, ownership,
+     * read-only, path safety — and the runner only executes git.
+     */
+    async seed(
+      repoName: string,
+      input: { targetRef: string; files?: Record<string, string> },
+      actor?: Actor,
+    ): Promise<{ repo: string; ref: string; seeded: boolean; commit?: string }> {
+      let info: { readOnly: boolean };
+      try {
+        info = await repo.info(repoName);
+      } catch {
+        throw AppError.notFound("repo not found");
+      }
+      // Seeding writes repo content — the same gate as a write token.
+      const [row] = await repo.findRepository(repoName);
+      requireOwnership(actor, row?.createdBy ?? null);
+      if (info.readOnly) {
+        throw AppError.conflict(`repo "${repoName}" is read-only`, "repo_read_only");
+      }
+      for (const path of Object.keys(input.files ?? {})) {
+        // Mirrors the runner's own check: conservative charset, no traversal.
+        if (
+          !/^[A-Za-z0-9.][A-Za-z0-9._/-]*$/.test(path) ||
+          path.split("/").some((seg) => seg === "." || seg === "..")
+        ) {
+          throw AppError.badRequest(`invalid seed file path: ${path}`, "invalid_path");
+        }
+      }
+
+      let res: Response;
+      try {
+        res = await fetch(`${env.RUNNER_URL}/seed`, {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            "x-genthub-runner-secret": env.RUNNER_SECRET ?? "",
+          },
+          body: JSON.stringify({
+            repo: repoName,
+            targetRef: input.targetRef,
+            files: input.files,
+          }),
+        });
+      } catch (e) {
+        throw new AppError(502, `seed failed: ${(e as Error).message}`, "seed_failed");
+      }
+      const body = (await res.json().catch(() => ({}))) as {
+        error?: string;
+        stderr?: string;
+        ref?: string;
+        seeded?: boolean;
+        commit?: string;
+      };
+      if (!res.ok) {
+        const detail = [body.error, body.stderr].filter(Boolean).join(": ");
+        throw new AppError(502, `seed failed: ${detail || `runner ${res.status}`}`, "seed_failed");
+      }
+      return {
+        repo: repoName,
+        ref: body.ref ?? input.targetRef,
+        seeded: body.seeded ?? false,
+        ...(body.commit ? { commit: body.commit } : {}),
+      };
+    },
+
     async info(repoName: string) {
       try {
         return await repo.info(repoName);

@@ -156,6 +156,10 @@ const dispatchRoute = createRoute({
     401: { description: "Unauthorized", content: { "application/json": { schema: ErrorSchema } } },
     403: { description: "Forbidden — not the owner", content: { "application/json": { schema: ErrorSchema } } },
     404: { description: "Task not found", content: { "application/json": { schema: ErrorSchema } } },
+    409: {
+      description: "Repo has no commits yet (`repo_unseeded`) — seed it before dispatching",
+      content: { "application/json": { schema: ErrorSchema } },
+    },
   },
 });
 

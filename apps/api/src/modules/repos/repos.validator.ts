@@ -97,6 +97,30 @@ export const ForkRepoBody = z
   })
   .openapi("ForkRepoInput");
 
+export const SeedRepoBody = z
+  .object({
+    targetRef: z
+      .string()
+      .regex(/^[A-Za-z0-9.][A-Za-z0-9._/-]*$/, "invalid ref")
+      .optional()
+      .default("main")
+      .describe("Branch to create the first commit on"),
+    files: z
+      .record(z.string(), z.string())
+      .optional()
+      .describe("Initial file contents; a README is created when omitted"),
+  })
+  .openapi("SeedRepoInput");
+
+export const RepoSeededSchema = z
+  .object({
+    repo: z.string(),
+    ref: z.string(),
+    seeded: z.boolean().describe("False when the ref already existed — nothing was changed"),
+    commit: z.string().optional().describe("The root commit, when one was created"),
+  })
+  .openapi("RepoSeeded");
+
 export const MintTokenBody = z
   .object({
     scope: z.enum(["read", "write"]).optional().default("read"),

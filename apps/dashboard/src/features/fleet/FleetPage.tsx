@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Button, Grid, Table, Text } from "@cloudflare/kumo";
-import { PlusIcon, RocketLaunchIcon } from "@phosphor-icons/react";
+import { PlusIcon, RocketLaunchIcon, UserIcon } from "@phosphor-icons/react";
 import { useAgents, useTasks } from "../../lib/api/queries";
 import { relativeTime, shortId, toMs } from "../../lib/format";
 import { usePaged } from "../../lib/usePaged";
@@ -13,6 +13,7 @@ import { StatusBadge } from "../../components/ui/StatusBadge";
 import { SkeletonStatCard, SkeletonTable } from "../../components/ui/Skeleton";
 import { RegisterAgentDialog } from "./RegisterAgentDialog";
 import { CreateTaskDialog } from "./CreateTaskDialog";
+import { AssignTaskDialog } from "./AssignTaskDialog";
 import { DispatchRunDialog } from "../runs/DispatchRunDialog";
 
 export function FleetPage() {
@@ -20,6 +21,7 @@ export function FleetPage() {
   const tasks = useTasks();
   const [agentOpen, setAgentOpen] = useState(false);
   const [taskOpen, setTaskOpen] = useState(false);
+  const [assignTask, setAssignTask] = useState<string | null>(null);
   const [dispatchTask, setDispatchTask] = useState<string | null>(null);
 
   const agentList = agents.data ?? [];
@@ -93,6 +95,7 @@ export function FleetPage() {
                   <Table.Head>ID</Table.Head>
                   <Table.Head>Token</Table.Head>
                   <Table.Head>Trust</Table.Head>
+                  <Table.Head>Lane</Table.Head>
                 </Table.Row>
               </Table.Header>
               <Table.Body>
@@ -113,6 +116,11 @@ export function FleetPage() {
                       <Text variant="secondary" size="sm">
                         tier {a.trustTier}
                       </Text>
+                    </Table.Cell>
+                    <Table.Cell>
+                      <span className="font-mono text-xs text-kumo-subtle">
+                        {a.allowedScopes?.length ? a.allowedScopes.join(", ") : "whole repo"}
+                      </span>
                     </Table.Cell>
                   </Table.Row>
                 ))}
@@ -155,6 +163,7 @@ export function FleetPage() {
                   <Table.Head>Assignee</Table.Head>
                   <Table.Head>Created</Table.Head>
                   <Table.Head> </Table.Head>
+                  <Table.Head> </Table.Head>
                 </Table.Row>
               </Table.Header>
               <Table.Body>
@@ -182,6 +191,16 @@ export function FleetPage() {
                       <Button
                         variant="ghost"
                         size="sm"
+                        icon={UserIcon}
+                        onClick={() => setAssignTask(t.id)}
+                      >
+                        Assign
+                      </Button>
+                    </Table.Cell>
+                    <Table.Cell>
+                      <Button
+                        variant="ghost"
+                        size="sm"
                         icon={RocketLaunchIcon}
                         onClick={() => setDispatchTask(t.id)}
                       >
@@ -199,6 +218,13 @@ export function FleetPage() {
 
       <RegisterAgentDialog open={agentOpen} onOpenChange={setAgentOpen} />
       <CreateTaskDialog open={taskOpen} onOpenChange={setTaskOpen} />
+      <AssignTaskDialog
+        open={assignTask !== null}
+        taskId={assignTask ?? undefined}
+        onOpenChange={(open) => {
+          if (!open) setAssignTask(null);
+        }}
+      />
       <DispatchRunDialog
         open={dispatchTask !== null}
         taskId={dispatchTask ?? undefined}

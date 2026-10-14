@@ -108,6 +108,12 @@ export interface Agent {
   id: string;
   name: string;
   trustTier: 0 | 1 | 2 | 3;
+  /**
+   * Path prefixes this agent's credential is permitted to declare work in — the
+   * agent's lane ("what it can do"). Empty/undefined means the whole repo.
+   * Enforced at declare time, so a credential cannot reach beyond its lane.
+   */
+  allowedScopes?: string[];
   /** Non-secret display label for a configured credential, or null/undefined. */
   tokenPrefix?: string | null;
   createdAt: number;

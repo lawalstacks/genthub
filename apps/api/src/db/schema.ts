@@ -13,6 +13,9 @@ export const agents = sqliteTable(
     id: text("id").primaryKey(),
     name: text("name").notNull(),
     trustTier: integer("trust_tier").notNull().default(0),
+    // JSON array of path prefixes this agent may declare work in ("what it can
+    // do"). NULL/empty = the whole repo. Enforced at declare time.
+    allowedScopes: text("allowed_scopes"),
     createdBy: text("created_by"),
     visibility: text("visibility").notNull().default("public"),
     // Agent credential: the raw token is shown once at mint time; we persist

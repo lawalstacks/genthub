@@ -6,7 +6,8 @@ import { activityService } from "../activity/activity.service";
 import { reposRepository } from "../repos/repos.repository";
 import type { DeclareChangeInput } from "./changes.types";
 import { changesRepository } from "./changes.repository";
-import { requireOwnership, type Actor } from "../../lib/actor";
+import { requireOwnership, createdByOf, type Actor } from "../../lib/actor";
+import { scopeWithinLane } from "../../lib/scope-lane";
 
 export type ReviewVerdict = "pass" | "fail" | "review";
 
@@ -75,11 +76,31 @@ export function changesService(env: Env) {
   const repo = changesRepository(env);
 
   return {
-    async declare(input: DeclareChangeInput, createdBy?: string) {
+    async declare(input: DeclareChangeInput, actor?: Actor) {
       const [task] = await repo.findTask(input.taskId);
       if (!task) throw AppError.notFound("task not found");
 
       const canonical = canonicalScope(input.scope);
+      const createdBy = actor ? (createdByOf(actor) ?? undefined) : undefined;
+
+      // An agent may only declare changes under its own identity, and only within
+      // the path lane that its credential is "attached to what it can do".
+      if (actor?.kind === "agent") {
+        if (input.agentId !== actor.agent.id) {
+          throw AppError.forbidden(
+            "an agent may only declare changes under its own identity",
+            "identity_mismatch",
+          );
+        }
+        const within = scopeWithinLane(canonical, actor.agent.allowedScopes);
+        if (!within.ok) {
+          throw AppError.forbidden(
+            `scope outside this agent's permitted lane: ${within.offending.join(", ")}`,
+            "scope_not_permitted",
+          );
+        }
+      }
+
       const id = crypto.randomUUID();
       const now = Date.now();
 
@@ -286,6 +307,15 @@ export function changesService(env: Env) {
       }
       if (change.status !== "validated") {
         throw AppError.conflict("change has no validated push to promote", "not_validated");
+      }
+
+      // An agent credential must have sufficient trust to promote its own changes
+      // (a proposer cannot self-promote by default). Admins bypass this.
+      if (actor?.kind === "agent" && actor.agent.trustTier < 1) {
+        throw AppError.forbidden(
+          "this agent's trust tier may not promote changes",
+          "insufficient_trust",
+        );
       }
 
       const mergeCommit = input.mergeCommit ?? change.headCommit ?? null;

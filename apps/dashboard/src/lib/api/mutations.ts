@@ -92,6 +92,19 @@ export function useCreateTask() {
   });
 }
 
+/** Assign a task to a registered agent (the identity that will declare work). */
+export function useAssignTask() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: { taskId: string; agentId: string }) =>
+      apiFetch<{ task: Task }>(`/tasks/${input.taskId}/assign`, {
+        method: "POST",
+        body: JSON.stringify({ agentId: input.agentId }),
+      }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.tasks }),
+  });
+}
+
 /**
  * Dispatch a task to the managed runner. Creates a durable run (Queue →
  * Workflow → sandbox); the run then streams on the live bus. We invalidate the

@@ -121,6 +121,8 @@ export interface Agent {
   id: string;
   name: string;
   trustTier: number;
+  /** Path prefixes the agent may declare work in. Empty = whole repo. */
+  allowedScopes?: string[];
   /** First bytes of the agent's token, for recognition (the secret is never returned). */
   tokenPrefix?: string | null;
   createdAt: number;

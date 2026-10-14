@@ -64,6 +64,8 @@ export function runsService(env: Env) {
       taskId: string;
       repoName: string;
       goal: string;
+      /** Identity the run executes as; null = the runner mints a per-run one. */
+      agentId?: string | null;
       input: RunInput;
       createdBy?: string;
     }) {
@@ -71,7 +73,7 @@ export function runsService(env: Env) {
         id: crypto.randomUUID(),
         taskId: input.taskId,
         repoName: input.repoName,
-        agentId: null,
+        agentId: input.agentId ?? null,
         status: "queued",
         workflowId: null,
         changeId: null,

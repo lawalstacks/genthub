@@ -49,10 +49,14 @@ export function DispatchRunDialog({ open, onOpenChange, taskId }: Props) {
       .split(",")
       .map((p) => p.trim())
       .filter(Boolean);
+    if (!scopePaths.length) {
+      setError("Scope paths are required — dispatch narrows scope, never the whole repo.");
+      return;
+    }
     try {
       await dispatch.mutateAsync({
         taskId: selected,
-        paths: scopePaths.length ? scopePaths : undefined,
+        paths: scopePaths,
         intent: intent.trim() || undefined,
       });
       setDone(true);
@@ -108,7 +112,8 @@ export function DispatchRunDialog({ open, onOpenChange, taskId }: Props) {
             </Field>
             <Field
               label="Scope paths"
-              description="Comma-separated prefixes the run may touch. Defaults to the whole repo."
+              description="Comma-separated prefixes the run may touch. Required."
+              required
             >
               <Input
                 value={paths}

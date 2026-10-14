@@ -1,0 +1,218 @@
+import { describe, expect, it } from "vitest";
+import app from "../src/index";
+import type { Scope } from "@genthub/contracts";
+import { adminHeaders, queryD1, testEnv } from "./env";
+
+const env = testEnv();
+const request = (path: string, init?: RequestInit) => app.request(path, init ?? {}, env);
+
+const agentHeaders = (token: string) => ({
+  authorization: `Bearer ${token}`,
+  "content-type": "application/json",
+});
+
+async function seedTask(goal = "capability work"): Promise<string> {
+  const res = await request("/v1/tasks", {
+    method: "POST",
+    headers: adminHeaders(),
+    body: JSON.stringify({ goal }),
+  });
+  expect(res.status).toBe(201);
+  return ((await res.json()) as { task: { id: string } }).task.id;
+}
+
+async function registerAgent(input: {
+  id?: string;
+  name: string;
+  trustTier?: number;
+  allowedScopes?: string[];
+}): Promise<{ id: string; token: string }> {
+  const res = await request("/v1/agents", {
+    method: "POST",
+    headers: adminHeaders(),
+    body: JSON.stringify(input),
+  });
+  expect(res.status).toBe(201);
+  const body = (await res.json()) as { agent: { id: string }; token?: string };
+  return { id: body.agent.id, token: body.token! };
+}
+
+describe("agent credentials — identity binding", () => {
+  it("rejects an agent declaring under someone else's identity", async () => {
+    const alice = await registerAgent({ id: "cap-alice", name: "alice" });
+    const taskId = await seedTask();
+
+    const res = await request("/v1/changes", {
+      method: "POST",
+      headers: agentHeaders(alice.token),
+      body: JSON.stringify({
+        taskId,
+        agentId: "cap-other",
+        repoName: "cap-identity-repo",
+        intent: "not mine",
+        scope: { mode: "exclusive", paths: ["src/x"] },
+      }),
+    });
+    expect(res.status).toBe(403);
+    expect((await res.json()) as { code: string }).toMatchObject({
+      code: "identity_mismatch",
+    });
+  });
+
+  it("lets an agent declare under its own identity", async () => {
+    const alice = await registerAgent({ id: "cap-alice2", name: "alice" });
+    const taskId = await seedTask();
+
+    const res = await request("/v1/changes", {
+      method: "POST",
+      headers: agentHeaders(alice.token),
+      body: JSON.stringify({
+        taskId,
+        agentId: alice.id,
+        repoName: "cap-identity-repo-2",
+        intent: "mine",
+        scope: { mode: "exclusive", paths: ["src/x"] },
+      }),
+    });
+    expect(res.status).toBe(201);
+  });
+});
+
+describe("agent credentials — lane enforcement", () => {
+  it("rejects a declare outside the agent's lane and names the paths", async () => {
+    const docs = await registerAgent({
+      id: "cap-docs",
+      name: "docs-agent",
+      allowedScopes: ["docs"],
+    });
+    const taskId = await seedTask();
+
+    const res = await request("/v1/changes", {
+      method: "POST",
+      headers: agentHeaders(docs.token),
+      body: JSON.stringify({
+        taskId,
+        agentId: docs.id,
+        repoName: "cap-lane-repo",
+        intent: "reach into src",
+        scope: { mode: "exclusive", paths: ["src/api"] },
+      }),
+    });
+    expect(res.status).toBe(403);
+    const body = (await res.json()) as { code: string; error: string };
+    expect(body.code).toBe("scope_not_permitted");
+    expect(body.error).toContain("src/api");
+  });
+
+  it("accepts a declare inside the lane", async () => {
+    const docs = await registerAgent({
+      id: "cap-docs2",
+      name: "docs-agent",
+      allowedScopes: ["docs"],
+    });
+    const taskId = await seedTask();
+
+    const res = await request("/v1/changes", {
+      method: "POST",
+      headers: agentHeaders(docs.token),
+      body: JSON.stringify({
+        taskId,
+        agentId: docs.id,
+        repoName: "cap-lane-repo-2",
+        intent: "docs edit",
+        scope: { mode: "exclusive", paths: ["docs/guide"] },
+      }),
+    });
+    expect(res.status).toBe(201);
+  });
+
+  it("persists the lane on the agent row and exposes it in the listing", async () => {
+    await registerAgent({ id: "cap-lane-row", name: "api-agent", allowedScopes: ["src/api"] });
+
+    const rows = await queryD1<{ allowed_scopes: string }>(
+      "SELECT allowed_scopes FROM agents WHERE id = ?",
+      "cap-lane-row",
+    );
+    expect(JSON.parse(rows[0].allowed_scopes)).toEqual(["src/api"]);
+
+    const list = await request("/v1/agents");
+    const listed = (await list.json()) as { agents: Array<{ id: string; allowedScopes: string[] }> };
+    expect(listed.agents.find((a) => a.id === "cap-lane-row")?.allowedScopes).toEqual(["src/api"]);
+  });
+});
+
+describe("agent credentials — trust gate on promote", () => {
+  async function validatedChangeAs(
+    agent: { id: string; token: string },
+    repoName: string,
+  ): Promise<string> {
+    const taskId = await seedTask();
+    const declared = await request("/v1/changes", {
+      method: "POST",
+      headers: agentHeaders(agent.token),
+      body: JSON.stringify({
+        taskId,
+        agentId: agent.id,
+        repoName,
+        intent: "ship it",
+        scope: { mode: "exclusive", paths: ["src/ship"] } satisfies Scope,
+      }),
+    });
+    expect(declared.status).toBe(201);
+    const changeId = ((await declared.json()) as { change: { id: string } }).change.id;
+
+    const pushed = await request(`/v1/changes/${changeId}/push`, {
+      method: "POST",
+      headers: agentHeaders(agent.token),
+      body: JSON.stringify({
+        headCommit: "9".repeat(40),
+        changedPaths: ["src/ship/a.ts"],
+      }),
+    });
+    expect(pushed.status).toBe(200);
+    expect(((await pushed.json()) as { change: { status: string } }).change.status).toBe(
+      "validated",
+    );
+    return changeId;
+  }
+
+  it("blocks a tier-0 agent from promoting its own validated change", async () => {
+    const proposer = await registerAgent({ id: "cap-tier0", name: "proposer", trustTier: 0 });
+    const changeId = await validatedChangeAs(proposer, "cap-promote-0");
+
+    const res = await request(`/v1/changes/${changeId}/promote`, {
+      method: "POST",
+      headers: agentHeaders(proposer.token),
+      body: JSON.stringify({ mergeCommit: "9".repeat(40), ref: "main" }),
+    });
+    expect(res.status).toBe(403);
+    expect((await res.json()) as { code: string }).toMatchObject({
+      code: "insufficient_trust",
+    });
+  });
+
+  it("lets a trusted agent promote its own validated change", async () => {
+    const trusted = await registerAgent({ id: "cap-tier1", name: "trusted", trustTier: 1 });
+    const changeId = await validatedChangeAs(trusted, "cap-promote-1");
+
+    const res = await request(`/v1/changes/${changeId}/promote`, {
+      method: "POST",
+      headers: agentHeaders(trusted.token),
+      body: JSON.stringify({ mergeCommit: "9".repeat(40), ref: "main" }),
+    });
+    expect(res.status).toBe(200);
+    expect(((await res.json()) as { change: { status: string } }).change.status).toBe("merged");
+  });
+
+  it("still lets an admin promote regardless of tier", async () => {
+    const proposer = await registerAgent({ id: "cap-tier0-admin", name: "p2", trustTier: 0 });
+    const changeId = await validatedChangeAs(proposer, "cap-promote-admin");
+
+    const res = await request(`/v1/changes/${changeId}/promote`, {
+      method: "POST",
+      headers: adminHeaders(),
+      body: JSON.stringify({ mergeCommit: "9".repeat(40), ref: "main" }),
+    });
+    expect(res.status).toBe(200);
+  });
+});

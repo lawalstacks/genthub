@@ -70,6 +70,10 @@ const declareRoute = createRoute({
       content: { "application/json": { schema: LeaseDeniedSchema } },
     },
     400: { description: "Bad request", content: { "application/json": { schema: ErrorSchema } } },
+    403: {
+      description: "Forbidden — identity mismatch or outside the agent's lane",
+      content: { "application/json": { schema: ErrorSchema } },
+    },
     404: { description: "Task not found", content: { "application/json": { schema: ErrorSchema } } },
     ...authResponses,
   },
@@ -78,7 +82,7 @@ const declareRoute = createRoute({
 changesRouter.openapi(declareRoute, async (c) => {
   const body = c.req.valid("json");
   const actor = c.get("actor");
-  const result = await changesService(c.env).declare(body, createdByOf(actor));
+  const result = await changesService(c.env).declare(body, c.get("actor"));
   if (!result.leased) {
     return c.json(
       {
@@ -196,7 +200,10 @@ const promoteRoute = createRoute({
       content: { "application/json": { schema: PromoteResultSchema } },
     },
     404: { description: "Not found", content: { "application/json": { schema: ErrorSchema } } },
-    403: { description: "Forbidden — not the owner", content: { "application/json": { schema: ErrorSchema } } },
+    403: {
+      description: "Forbidden — not the owner, or the agent's trust tier may not promote",
+      content: { "application/json": { schema: ErrorSchema } },
+    },
     409: {
       description: "Not promotable (conflicted | needs_review | not_validated)",
       content: { "application/json": { schema: ErrorSchema } },

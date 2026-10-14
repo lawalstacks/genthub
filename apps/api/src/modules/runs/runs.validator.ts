@@ -40,10 +40,21 @@ export const RunListQuery = z.object({
 export const DispatchTaskBody = z
   .object({
     repo: z.string().optional().openapi({ description: "Defaults to the task baseline repo." }),
-    paths: z
-      .array(z.string())
+    agentId: z
+      .string()
       .optional()
-      .openapi({ description: "Scope paths; defaults to the whole repo root." }),
+      .openapi({
+        description:
+          "Agent identity the run executes as. Defaults to the task assignee, else a fresh per-run identity.",
+      }),
+    paths: z
+      .array(z.string().min(1))
+      .min(1)
+      .openapi({
+        description:
+          "Scope paths the run may touch. Required — dispatch narrows scope instead of defaulting to the whole repo.",
+        example: ["src/api"],
+      }),
     intent: z.string().optional().openapi({ description: "Defaults to the task goal." }),
     targetRef: z.string().optional().openapi({ description: "Defaults to main." }),
   })
