@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Button, Grid, Table, Text } from "@cloudflare/kumo";
 import { PlusIcon, RocketLaunchIcon, UserIcon } from "@phosphor-icons/react";
 import { useAgents, useTasks } from "../../lib/api/queries";
+import { useRepo } from "../../lib/repo-context";
 import { relativeTime, shortId, toMs } from "../../lib/format";
 import { usePaged } from "../../lib/usePaged";
 import { PageHeader } from "../../components/ui/PageHeader";
@@ -18,6 +19,7 @@ import { DispatchRunDialog } from "../runs/DispatchRunDialog";
 import { BatchDispatchDialog } from "./BatchDispatchDialog";
 
 export function FleetPage() {
+  const { repo } = useRepo();
   const agents = useAgents();
   const tasks = useTasks();
   const [agentOpen, setAgentOpen] = useState(false);
@@ -27,8 +29,11 @@ export function FleetPage() {
   const [checkedIds, setCheckedIds] = useState<ReadonlySet<string>>(new Set());
   const [batchOpen, setBatchOpen] = useState(false);
 
+  // Agents are fleet-wide identities (not repo-scoped), so they are never
+  // filtered. Tasks are scoped to their baseline repo: with a repo selected
+  // only that repo's tasks show; "" (All repositories) shows everything.
   const agentList = agents.data ?? [];
-  const taskList = tasks.data ?? [];
+  const taskList = (tasks.data ?? []).filter((t) => !repo || t.baselineRepo === repo);
   const loading = agents.isLoading && agents.data === undefined;
 
   const agentPages = usePaged(agentList);
@@ -204,6 +209,7 @@ export function FleetPage() {
                     label="Select all tasks on this page"
                   />
                   <Table.Head>Goal</Table.Head>
+                  <Table.Head>Repo</Table.Head>
                   <Table.Head>Status</Table.Head>
                   <Table.Head>Assignee</Table.Head>
                   <Table.Head>Created</Table.Head>
@@ -225,6 +231,15 @@ export function FleetPage() {
                           {t.goal}
                         </Text>
                       </div>
+                    </Table.Cell>
+                    <Table.Cell>
+                      {t.baselineRepo ? (
+                        <Text variant="secondary" size="sm">
+                          {t.baselineRepo}
+                        </Text>
+                      ) : (
+                        <span className="text-sm text-kumo-subtle">—</span>
+                      )}
                     </Table.Cell>
                     <Table.Cell>
                       <StatusBadge status={t.status} />

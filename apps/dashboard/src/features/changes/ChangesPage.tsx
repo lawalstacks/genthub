@@ -105,6 +105,7 @@ export function ChangesPage() {
             <Table.Header>
               <Table.Row>
                 <Table.Head>Intent</Table.Head>
+                <Table.Head>Repo</Table.Head>
                 <Table.Head>Agent</Table.Head>
                 <Table.Head>Scope</Table.Head>
                 <Table.Head>Fork</Table.Head>
@@ -122,6 +123,11 @@ export function ChangesPage() {
                         {c.intent}
                       </Text>
                     </div>
+                  </Table.Cell>
+                  <Table.Cell>
+                    <Text variant="secondary" size="sm">
+                      {c.repoName}
+                    </Text>
                   </Table.Cell>
                   <Table.Cell>
                     <span className="font-mono text-xs text-kumo-subtle">
