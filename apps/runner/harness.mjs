@@ -2,8 +2,9 @@
 // Genthub managed agent. Runs inside the sandbox as a real agent and performs
 // the whole coordination loop against the Genthub API:
 //
-//   declare intent -> atomic lease -> clone -> edit -> commit -> push
-//   -> validate -> merge into target -> promote -> release
+//   declare intent -> atomic lease -> clone -> Code Mode edit (model program,
+//   executed sandboxed by the runner) -> commit -> push -> validate
+//   -> merge into target -> promote -> release
 //
 // Coarse milestones are reported to the live console; the heavy detail stays in
 // git and in D1. stdout ends with a single JSON result; progress goes to stderr.
@@ -26,7 +27,9 @@ const {
   intent,
   paths,
   targetRef = "main",
-  edit,
+  runnerUrl,
+  model,
+  runnerSecret,
 } = cfg;
 
 const auth = {
@@ -87,6 +90,43 @@ function commit(name, message) {
   return git(["-c", `user.email=${name}@genthub`, "-c", `user.name=${name}`, "commit", "-m", message]);
 }
 
+// ─── Repo context (2.3): a bounded, deterministic snapshot of the checkout. ──
+// Contents are inlined for text files up to per-file and total budgets so the
+// prompt stays bounded no matter how large the repo is; everything else stays
+// tree-only. The runner re-bounds whatever arrives here (belt and braces).
+const MAX_TREE = 600;
+const MAX_CONTEXT_FILES = 200;
+const MAX_FILE_BYTES = 48 * 1024;
+const MAX_CONTEXT_BYTES = 400 * 1024;
+const TEXT_EXT =
+  /\.(c|cc|conf|cpp|cjs|css|csv|env|go|gql|graphql|html|ini|java|js|json|jsonc|jsx|lock|md|mjs|mod|py|rb|rs|sh|sql|sum|svelte|toml|ts|tsx|txt|vue|xml|yaml|yml)$/i;
+
+function collectContext() {
+  const listed = git(["ls-files"])
+    .split("\n")
+    .filter((s) => s.length > 0)
+    .sort();
+  const tree = listed.slice(0, MAX_TREE);
+  const files = [];
+  let budget = MAX_CONTEXT_BYTES;
+  for (const p of listed) {
+    if (files.length >= MAX_CONTEXT_FILES || budget <= 0) break;
+    if (!TEXT_EXT.test(p)) continue;
+    let content;
+    try {
+      content = readFileSync(`${repoDir}/${p}`, "utf8");
+    } catch {
+      continue;
+    }
+    if (content.includes("\0")) continue; // binary despite the extension
+    const size = Buffer.byteLength(content, "utf8");
+    if (size > MAX_FILE_BYTES) continue;
+    files.push({ path: p, content });
+    budget -= size;
+  }
+  return { tree, files };
+}
+
 async function main() {
   // 1. Declare the intent; the coordinator grants or denies an atomic lease.
   //    `forkRepo` binds the change to this run's fork — the API rejects a
@@ -136,23 +176,71 @@ async function main() {
   const scratch = `agent/${changeId.slice(0, 8)}`;
   git(["checkout", "-b", scratch]);
 
-  // 4. Apply the edit (produced by the runner's model).
+  // 4. Code Mode (2.2): snapshot the checkout (2.3) and ask the runner to
+  //    turn it into edits. The model writes a PROGRAM; the runner executes it
+  //    in an isolated Dynamic Worker (no network, no bindings) and validates
+  //    the result against our declared scope before returning it. One bounded
+  //    retry with the rejection detail; `no model configured` (503) fails
+  //    closed — no silent stub fallback.
+  if (!runnerUrl || !runnerSecret) {
+    note("error", "run config missing runnerUrl/runnerSecret");
+    return finish({ status: "failed", error: "run config missing runnerUrl/runnerSecret" });
+  }
+  const context = collectContext();
+  note("context", `${context.files.length} files / ${context.tree.length} paths`);
+  let plan = null;
+  let planErr = "";
+  for (let attempt = 0; attempt < 2 && !plan; attempt++) {
+    const res = await fetch(`${runnerUrl}/plan`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-genthub-runner-secret": runnerSecret,
+      },
+      body: JSON.stringify({ goal, intent, paths, context, model, feedback: planErr || undefined }),
+    });
+    const body = await res.json().catch(() => ({}));
+    if (res.ok && Array.isArray(body.files) && body.files.length > 0) {
+      plan = body;
+      break;
+    }
+    const detail = Array.isArray(body.detail) ? body.detail.join("; ") : "";
+    if (res.status === 503) {
+      note("error", `no model configured: ${detail}`);
+      return finish({ status: "failed", error: `no model configured: ${detail}` });
+    }
+    planErr = res.ok
+      ? "model returned an empty edit set"
+      : `${body.error ?? res.status}${detail ? `: ${detail}` : ""}`;
+  }
+  if (!plan) {
+    note("error", `plan failed: ${planErr || "no plan"}`);
+    return finish({ status: "failed", error: `plan failed: ${planErr || "no plan"}` });
+  }
+  note("brain", `${plan.source ?? "unknown"}:${plan.model ?? "?"}`);
+
   const changedPaths = [];
-  for (const f of edit.files) {
-    const abs = `${repoDir}/${f.path}`;
+  for (const f of plan.files) {
+    const rel = String(f.path).replace(/^\.\//, "");
+    if (!rel || rel.startsWith("/") || rel.split("/").includes("..")) continue;
+    const abs = `${repoDir}/${rel}`;
     mkdirSync(dirname(abs), { recursive: true });
     writeFileSync(abs, f.content);
-    changedPaths.push(f.path);
+    changedPaths.push(rel);
+  }
+  if (changedPaths.length === 0) {
+    note("error", "plan produced no applicable files");
+    return finish({ status: "failed", error: "plan produced no applicable files" });
   }
   await api(`/v1/changes/${changeId}/activity`, "POST", {
     type: "editing",
-    message: edit.summary,
+    message: plan.summary || `edited ${changedPaths.length} file(s)`,
   });
   note("edited", changedPaths.join(", "));
 
   // 5. Commit.
   git(["add", "-A"]);
-  commit(agentId, edit.message);
+  commit(agentId, plan.message || `feat: ${goal.slice(0, 72)}`);
   const head = git(["rev-parse", "HEAD"]).trim();
   note("commit", head.slice(0, 7));
 

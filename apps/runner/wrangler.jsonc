@@ -34,6 +34,10 @@
   // loader binding is what makes that executor available.
   "worker_loaders": [{ "binding": "LOADER" }],
 
+  // Workers AI: the fallback completion path when no BYOK endpoint is set
+  // (POST /model and /plan fall through to env.AI).
+  "ai": { "binding": "AI" },
+
   // Where the runner talks to the Genthub control plane. Override per env.
   "vars": {
     "GENTHUB_URL": "https://genthub.miiglu.com"
