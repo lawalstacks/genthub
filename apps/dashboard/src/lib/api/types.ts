@@ -44,6 +44,26 @@ export interface Task {
   createdAt: number;
 }
 
+/** One managed run: a dispatch of a task to the runner, tracked to completion. */
+export interface Run {
+  id: string;
+  taskId: string;
+  repoName: string;
+  agentId?: string | null;
+  status: string;
+  /** Durable Workflow instance id driving the run. */
+  workflowId?: string | null;
+  /** The change the run declared and merged. */
+  changeId?: string | null;
+  goal: string;
+  input?: string | null;
+  result?: string | null;
+  error?: string | null;
+  createdAt: number;
+  startedAt?: number | null;
+  finishedAt?: number | null;
+}
+
 export interface Change {
   id: string;
   taskId: string;

@@ -1,0 +1,46 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "genthub-runner",
+  "main": "./src/index.ts",
+  "compatibility_date": "2026-09-02",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": true,
+
+  // L6 Fleet Runtime. Each run executes in a container-backed Durable Object
+  // (the Sandbox). `scheduling_policy: durable_object` ties one container to its
+  // DO; `images` builds the local Dockerfile into the Cloudflare registry.
+  "containers": [
+    {
+      "class_name": "RunnerSandbox",
+      "scheduling_policy": "durable_object",
+      "images": {
+        "sandbox": {
+          "dockerfile": "./Dockerfile"
+        }
+      }
+    }
+  ],
+
+  "durable_objects": {
+    "bindings": [{ "name": "SANDBOX", "class_name": "RunnerSandbox" }]
+  },
+
+  // Declarative Durable Object exports (mutually exclusive with `migrations`).
+  "exports": {
+    "RunnerSandbox": { "type": "durable-object", "storage": "sqlite" }
+  },
+
+  // Code Mode runs model-generated code in an isolated Dynamic Worker. The
+  // loader binding is what makes that executor available.
+  "worker_loaders": [{ "binding": "LOADER" }],
+
+  // Where the runner talks to the Genthub control plane. Override per env.
+  "vars": {
+    "GENTHUB_URL": "https://genthub.miiglu.com"
+  },
+
+  "observability": {
+    "enabled": true,
+    "logs": { "enabled": true }
+  }
+}

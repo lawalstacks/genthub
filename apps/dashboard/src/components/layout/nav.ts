@@ -3,6 +3,7 @@ import {
   HouseIcon,
   PlugsConnectedIcon,
   PulseIcon,
+  RocketLaunchIcon,
   StackIcon,
   UsersThreeIcon,
 } from "@phosphor-icons/react";
@@ -30,6 +31,7 @@ export const routes = {
   overview: at(),
   coordination: at("coordination"),
   fleet: at("fleet"),
+  runs: at("runs"),
   changes: at("changes"),
   repos: at("repos"),
   connect: at("connect"),
@@ -59,6 +61,12 @@ export const NAV: NavItem[] = [
     label: "Fleet",
     description: "Registered agents",
     icon: UsersThreeIcon,
+  },
+  {
+    path: routes.runs,
+    label: "Runs",
+    description: "Tasks executed by the managed runner",
+    icon: RocketLaunchIcon,
   },
   {
     path: routes.changes,

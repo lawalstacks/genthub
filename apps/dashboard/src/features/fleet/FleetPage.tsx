@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Button, Grid, Table, Text } from "@cloudflare/kumo";
-import { PlusIcon } from "@phosphor-icons/react";
+import { PlusIcon, RocketLaunchIcon } from "@phosphor-icons/react";
 import { useAgents, useTasks } from "../../lib/api/queries";
 import { relativeTime, shortId, toMs } from "../../lib/format";
 import { usePaged } from "../../lib/usePaged";
@@ -13,12 +13,14 @@ import { StatusBadge } from "../../components/ui/StatusBadge";
 import { SkeletonStatCard, SkeletonTable } from "../../components/ui/Skeleton";
 import { RegisterAgentDialog } from "./RegisterAgentDialog";
 import { CreateTaskDialog } from "./CreateTaskDialog";
+import { DispatchRunDialog } from "../runs/DispatchRunDialog";
 
 export function FleetPage() {
   const agents = useAgents();
   const tasks = useTasks();
   const [agentOpen, setAgentOpen] = useState(false);
   const [taskOpen, setTaskOpen] = useState(false);
+  const [dispatchTask, setDispatchTask] = useState<string | null>(null);
 
   const agentList = agents.data ?? [];
   const taskList = tasks.data ?? [];
@@ -152,6 +154,7 @@ export function FleetPage() {
                   <Table.Head>Status</Table.Head>
                   <Table.Head>Assignee</Table.Head>
                   <Table.Head>Created</Table.Head>
+                  <Table.Head> </Table.Head>
                 </Table.Row>
               </Table.Header>
               <Table.Body>
@@ -175,6 +178,16 @@ export function FleetPage() {
                         {relativeTime(toMs(t.createdAt))}
                       </span>
                     </Table.Cell>
+                    <Table.Cell>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        icon={RocketLaunchIcon}
+                        onClick={() => setDispatchTask(t.id)}
+                      >
+                        Dispatch
+                      </Button>
+                    </Table.Cell>
                   </Table.Row>
                 ))}
               </Table.Body>
@@ -186,6 +199,13 @@ export function FleetPage() {
 
       <RegisterAgentDialog open={agentOpen} onOpenChange={setAgentOpen} />
       <CreateTaskDialog open={taskOpen} onOpenChange={setTaskOpen} />
+      <DispatchRunDialog
+        open={dispatchTask !== null}
+        taskId={dispatchTask ?? undefined}
+        onOpenChange={(open) => {
+          if (!open) setDispatchTask(null);
+        }}
+      />
     </>
   );
 }

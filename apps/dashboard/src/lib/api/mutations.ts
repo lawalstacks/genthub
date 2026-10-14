@@ -10,6 +10,7 @@ import type {
   MintedToken,
   PromoteResult,
   PushResult,
+  Run,
   Scope,
   Task,
 } from "./types";
@@ -88,6 +89,38 @@ export function useCreateTask() {
     mutationFn: (input: { goal: string; baselineRepo?: string; baselineCommit?: string }) =>
       apiFetch<{ task: Task }>("/tasks", { method: "POST", body: JSON.stringify(input) }),
     onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.tasks }),
+  });
+}
+
+/**
+ * Dispatch a task to the managed runner. Creates a durable run (Queue →
+ * Workflow → sandbox); the run then streams on the live bus. We invalidate the
+ * run list and the task list (dispatch flips the task to in_progress).
+ */
+export function useDispatchTask() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: {
+      taskId: string;
+      repo?: string;
+      paths?: string[];
+      intent?: string;
+      targetRef?: string;
+    }) =>
+      apiFetch<{ run: Run }>(`/tasks/${input.taskId}/dispatch`, {
+        method: "POST",
+        body: JSON.stringify({
+          repo: input.repo,
+          paths: input.paths,
+          intent: input.intent,
+          targetRef: input.targetRef,
+        }),
+      }),
+    onSuccess: (_r, input) => {
+      qc.invalidateQueries({ queryKey: queryKeys.runs() });
+      qc.invalidateQueries({ queryKey: queryKeys.runs(input.taskId) });
+      qc.invalidateQueries({ queryKey: queryKeys.tasks });
+    },
   });
 }
 

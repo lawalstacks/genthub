@@ -1,5 +1,5 @@
 import { drizzle } from "drizzle-orm/d1";
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, like } from "drizzle-orm";
 import { changes, reviews, tasks } from "../../db/schema";
 
 /** Changes repository — D1 access for the change registry. */
@@ -22,6 +22,20 @@ export function changesRepository(env: Env) {
     findById: (id: string) =>
       db.select().from(changes).where(eq(changes.id, id)).limit(1),
     findTask: (id: string) => db.select().from(tasks).where(eq(tasks.id, id)).limit(1),
+    /** Changes in a repo whose reported head equals a landed commit (event match). */
+    findByHead: (repoName: string, headCommit: string) =>
+      db
+        .select()
+        .from(changes)
+        .where(and(eq(changes.repoName, repoName), eq(changes.headCommit, headCommit)))
+        .limit(5),
+    /** Changes in a repo whose id starts with `prefix` (scratch-branch match). */
+    findByIdPrefix: (repoName: string, prefix: string) =>
+      db
+        .select()
+        .from(changes)
+        .where(and(eq(changes.repoName, repoName), like(changes.id, `${prefix}%`)))
+        .limit(5),
     setStatus: (id: string, status: string) =>
       db.update(changes).set({ status }).where(eq(changes.id, id)),
     setHead: (id: string, headCommit: string, status: string) =>

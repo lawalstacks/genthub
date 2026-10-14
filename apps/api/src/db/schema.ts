@@ -161,3 +161,43 @@ export const activity = sqliteTable(
     index("idx_activity_repo").on(t.repoName, t.createdAt),
   ],
 );
+
+/**
+ * A managed run — one dispatch of a task to a runner. The runner performs the
+ * whole coordination loop (declare → lease → clone → edit → push → promote) in a
+ * sandbox; this row is the durable record the console and API read back.
+ *
+ * The Workflow owns execution durability (`workflowId`); the queue owns
+ * admission. This table is the join between a task and what actually happened.
+ */
+export const runs = sqliteTable(
+  "runs",
+  {
+    id: text("id").primaryKey(),
+    taskId: text("task_id").notNull(),
+    repoName: text("repo_name").notNull(),
+    agentId: text("agent_id"),
+    /** "queued" | "running" | "done" | "failed" | "blocked" */
+    status: text("status").notNull().default("queued"),
+    /** The Workflow instance that executes this run. */
+    workflowId: text("workflow_id"),
+    /** The change the run declared, once the lease is granted. */
+    changeId: text("change_id"),
+    goal: text("goal").notNull(),
+    /** JSON: the run input ({ paths, intent, targetRef }). */
+    input: text("input"),
+    /** JSON: the runner result ({ status, head, merge, steps }). */
+    result: text("result"),
+    /** Human-readable failure detail. */
+    error: text("error"),
+    createdBy: text("created_by"),
+    createdAt: integer("created_at").notNull(),
+    startedAt: integer("started_at"),
+    finishedAt: integer("finished_at"),
+  },
+  (t) => [
+    index("idx_runs_task").on(t.taskId),
+    index("idx_runs_status").on(t.status),
+    index("idx_runs_repo").on(t.repoName, t.createdAt),
+  ],
+);

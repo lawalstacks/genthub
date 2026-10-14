@@ -31,6 +31,22 @@ declare global {
     /** Overrides the default prod callback URL for the GitHub OAuth app. */
     GITHUB_REDIRECT_URI?: string;
     SEND_EMAIL?: EmailSenderLike;
+    /** Queue of admitted managed runs (produced on dispatch). */
+    RUN_QUEUE: Queue<{ runId: string }>;
+    /** Durable Workflow that executes one managed run. */
+    RUN_WORKFLOW: Workflow<{ runId: string }>;
+    /**
+     * Durable Workflow that reviews one landed Artifacts push. Triggered by
+     * `cf.artifacts.repo.pushed`; the payload is the Artifacts event object.
+     */
+    REVIEW_WORKFLOW: Workflow<{
+      source?: { repoName?: string };
+      payload?: { ref?: string; before?: string; after?: string };
+    }>;
+    /** Base URL of the managed runner Worker (the sandbox host). */
+    RUNNER_URL: string;
+    /** Shared secret presented to the runner on container-triggering calls. */
+    RUNNER_SECRET?: string;
   }
 }
 

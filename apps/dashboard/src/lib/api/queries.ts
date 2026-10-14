@@ -16,6 +16,7 @@ import type {
   RepoInfo,
   RepoSummary,
   RepoTree,
+  Run,
   Task,
 } from "./types";
 
@@ -33,6 +34,8 @@ export const queryKeys = {
   activity: (repo?: string, limit = 50) => ["activity", repo ?? "*", limit] as const,
   /** Prefix for the activity cache regardless of limit — used for invalidation. */
   activityRoot: (repo?: string) => ["activity", repo ?? "*"] as const,
+  /** Managed runs — keyed by optional task filter. */
+  runs: (taskId?: string) => ["runs", taskId ?? "*"] as const,
   /** Content read surface — keyed by repo + path so navigation caches cleanly. */
   repo: (name: string) => ["repo", name] as const,
   repoTree: (name: string, path: string, ref?: string) =>
@@ -84,6 +87,20 @@ export function useAgents() {
   return useQuery({
     queryKey: queryKeys.agents,
     queryFn: () => apiFetch<{ agents: Agent[] }>("/agents").then((r) => r.agents),
+    refetchInterval: intervalMs,
+  });
+}
+
+/**
+ * Managed runs (optionally filtered to one task). Polls on the live cadence so
+ * a dispatch shows queued → running → done without a manual refresh.
+ */
+export function useRuns(taskId?: string) {
+  const { intervalMs } = useLive();
+  return useQuery({
+    queryKey: queryKeys.runs(taskId),
+    queryFn: () =>
+      apiFetch<{ runs: Run[] }>(`/runs${qs({ taskId, limit: 100 })}`).then((r) => r.runs),
     refetchInterval: intervalMs,
   });
 }

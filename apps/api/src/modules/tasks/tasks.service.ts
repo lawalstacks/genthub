@@ -1,8 +1,9 @@
 import { AppError } from "../../lib/errors";
-import { requireOwnership, type Actor } from "../../lib/actor";
+import { requireOwnership, createdByOf, type Actor } from "../../lib/actor";
 import type { CreateTaskInput } from "./tasks.types";
 import { tasksRepository } from "./tasks.repository";
 import { agentsService } from "../agents/agents.service";
+import { runsService } from "../runs/runs.service";
 
 /**
  * Allowed task status transitions. Terminal states (`done`, `cancelled`) cannot
@@ -68,9 +69,40 @@ export function tasksService(env: Env) {
       return updated;
     },
 
-    /** Move a task through its lifecycle, enforcing legal transitions. */
-    async setStatus(id: string, status: string, actor?: Actor) {
+    /**
+     * Dispatch a task to the managed runner. Creates a durable run record and
+     * enqueues it; the queue consumer starts the Workflow that drives the
+     * sandbox. This is the entry point that turns "assigned" into "executing".
+     */
+    async dispatch(
+      id: string,
+      input: { repo?: string; paths?: string[]; intent?: string; targetRef?: string },
+      actor?: Actor,
+    ) {
       const [task] = await repo.findById(id);
+      requireTask(task);
+      requireOwnership(actor, task.createdBy);
+
+      const repoName = input.repo ?? task.baselineRepo;
+      if (!repoName) {
+        throw AppError.badRequest("task has no baseline repo; pass `repo` in the body");
+      }
+      // Whole-repo scope by default; callers should narrow it when they can.
+      const paths = input.paths?.length ? input.paths : ["/"];
+
+      const run = await runsService(env).createForTask({
+        taskId: id,
+        repoName,
+        goal: task.goal,
+        input: { paths, intent: input.intent, targetRef: input.targetRef },
+        createdBy: createdByOf(actor),
+      });
+      await env.RUN_QUEUE.send({ runId: run.id });
+      return run;
+    },
+
+    /** Move a task through its lifecycle, enforcing legal transitions. */
+    async setStatus(id: string, status: string, actor?: Actor) {      const [task] = await repo.findById(id);
       requireTask(task);
       requireOwnership(actor, task.createdBy);
 

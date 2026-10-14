@@ -5,6 +5,7 @@ import { SessionProvider } from "../lib/session";
 import { OverviewPage } from "../features/overview/OverviewPage";
 import { CoordinationPage } from "../features/coordination/CoordinationPage";
 import { FleetPage } from "../features/fleet/FleetPage";
+import { RunsPage } from "../features/runs/RunsPage";
 import { ChangesPage } from "../features/changes/ChangesPage";
 import { ReposPage } from "../features/repos/ReposPage";
 import { RepoDetailPage } from "../features/repos/RepoDetailPage";
@@ -37,6 +38,7 @@ const router = createBrowserRouter([
       { index: true, element: <OverviewPage /> },
       { path: "coordination", element: <CoordinationPage /> },
       { path: "fleet", element: <FleetPage /> },
+      { path: "runs", element: <RunsPage /> },
       { path: "changes", element: <ChangesPage /> },
       { path: "repos", element: <ReposPage /> },
       { path: "repos/:name", element: <RepoDetailPage /> },

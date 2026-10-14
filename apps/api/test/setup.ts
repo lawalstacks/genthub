@@ -18,6 +18,7 @@ import sql0000 from "../migrations/0000_odd_chameleon.sql?raw";
 import sql0001 from "../migrations/0001_sleepy_zodiak.sql?raw";
 import sql0002 from "../migrations/0002_melodic_lake.sql?raw";
 import sql0003 from "../migrations/0003_stale_star_brand.sql?raw";
+import sql0004 from "../migrations/0004_dapper_ozymandias.sql?raw";
 
 // IMPORTANT: every journal entry must have its SQL imported above and be listed
 // here, keyed by the journal tag. Kept explicit (not a disk glob) so a new
@@ -27,6 +28,7 @@ const SQL_BY_TAG: Record<string, string> = {
   "0001_sleepy_zodiak": sql0001,
   "0002_melodic_lake": sql0002,
   "0003_stale_star_brand": sql0003,
+  "0004_dapper_ozymandias": sql0004,
 };
 
 const DRIZZLE_MIGRATIONS_DDL = `

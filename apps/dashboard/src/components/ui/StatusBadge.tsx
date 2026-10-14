@@ -10,7 +10,7 @@ function statusVariant(status: string): BadgeVariant {
   if (["failed", "blocked", "denied", "abandoned", "expired", "rejected", "error", "conflicted"].includes(s)) {
     return "error";
   }
-  if (["pending", "declared", "leased", "waiting", "queued", "in_review", "in-progress"].includes(s)) {
+  if (["pending", "declared", "leased", "waiting", "queued", "running", "in_review", "in-progress"].includes(s)) {
     return "warning";
   }
   if (["pushed"].includes(s)) {

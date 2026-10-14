@@ -319,6 +319,57 @@ export class RepoCoordinator extends DurableObject<Env> {
     this.flush();
   }
 
+  /**
+   * Record a managed-run milestone (`run.started`, `run.finished`, `run.failed`,
+   * `run.step`) on the repo's live bus. Run events are task-scoped rather than
+   * change-scoped, so the run/task ids ride in `detail`.
+   */
+  async recordRun(input: {
+    type: string;
+    repoName: string;
+    runId: string;
+    taskId: string;
+    agentId?: string;
+    detail?: Record<string, unknown>;
+  }): Promise<void> {
+    const now = Date.now();
+    this.ctx.storage.transactionSync(() => {
+      this.record(input.type, {
+        agentId: input.agentId,
+        repoName: input.repoName,
+        detail: { runId: input.runId, taskId: input.taskId, ...(input.detail ?? {}) },
+        now,
+      });
+    });
+    this.flush();
+  }
+
+  /**
+   * Record a review milestone (`review.recorded`) or an uncoordinated push
+   * (`push.observed`) on the repo's live bus. Unlike `recordRun`, these are
+   * change-scoped when a matching change exists; an uncoordinated push has no
+   * change, so its ref/commit ride in `detail` instead.
+   */
+  async recordReview(input: {
+    type?: string;
+    changeId?: string;
+    repoName: string;
+    agentId?: string;
+    detail?: Record<string, unknown>;
+  }): Promise<void> {
+    const now = Date.now();
+    this.ctx.storage.transactionSync(() => {
+      this.record(input.type ?? "review.recorded", {
+        changeId: input.changeId,
+        agentId: input.agentId,
+        repoName: input.repoName,
+        detail: input.detail,
+        now,
+      });
+    });
+    this.flush();
+  }
+
   // -------------------------------------------------------------------------
   // Live stream — Server-Sent Events.
   // -------------------------------------------------------------------------

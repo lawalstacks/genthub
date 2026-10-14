@@ -2,6 +2,7 @@ import { createRoute } from "@hono/zod-openapi";
 import { requireActor, createdByOf } from "../../lib/actor";
 import { ErrorSchema, createRouter } from "../../lib/openapi";
 import { tasksService } from "./tasks.service";
+import { CreatedRunSchema, DispatchTaskBody } from "../runs/runs.validator";
 import {
   AssignTaskBody,
   CreateTaskBody,
@@ -134,4 +135,34 @@ tasksRouter.openapi(statusRoute, async (c) => {
   const actor = c.get("actor");
   const task = await tasksService(c.env).setStatus(id, status, actor);
   return c.json({ task }, 200);
+});
+
+// POST /v1/tasks/{id}/dispatch — dispatch a task to the managed runner
+const dispatchRoute = createRoute({
+  method: "post",
+  path: "/{id}/dispatch",
+  tags: ["tasks"],
+  summary: "Dispatch a task to the managed runner",
+  description:
+    "Creates a durable run and enqueues it. A Workflow then executes the run in a sandbox: declare a scoped lease, clone, edit, push, validate, and promote. Only the task's creator (or an admin) may dispatch it.",
+  middleware: [requireActor],
+  request: {
+    params: TaskIdParam,
+    body: { content: { "application/json": { schema: DispatchTaskBody } } },
+  },
+  responses: {
+    201: { description: "Dispatched", content: { "application/json": { schema: CreatedRunSchema } } },
+    400: { description: "Bad request", content: { "application/json": { schema: ErrorSchema } } },
+    401: { description: "Unauthorized", content: { "application/json": { schema: ErrorSchema } } },
+    403: { description: "Forbidden — not the owner", content: { "application/json": { schema: ErrorSchema } } },
+    404: { description: "Task not found", content: { "application/json": { schema: ErrorSchema } } },
+  },
+});
+
+tasksRouter.openapi(dispatchRoute, async (c) => {
+  const { id } = c.req.valid("param");
+  const body = c.req.valid("json");
+  const actor = c.get("actor");
+  const run = await tasksService(c.env).dispatch(id, body, actor);
+  return c.json({ run }, 201);
 });

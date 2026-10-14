@@ -10,6 +10,22 @@ import { requireOwnership, type Actor } from "../../lib/actor";
 
 export type ReviewVerdict = "pass" | "fail" | "review";
 
+/**
+ * The subset of a Cloudflare Artifacts `cf.artifacts.repo.pushed` event the
+ * review needs. Artifacts delivers the event as the Workflow payload, so the
+ * fields arrive nested under `source` / `payload`; a flatter shape is also
+ * accepted so the same code works if a transport hands us the inner object.
+ */
+export interface PushEventLike {
+  type?: string;
+  source?: { type?: string; namespace?: string; repoName?: string };
+  payload?: { ref?: string; before?: string; after?: string; commits?: unknown[] };
+  repoName?: string;
+  ref?: string;
+  before?: string;
+  after?: string;
+}
+
 /** Structured output of the deterministic tier-0 review (stored as JSON). */
 export interface Tier0Signals {
   tier: 0;
@@ -167,8 +183,30 @@ export function changesService(env: Env) {
         changedPaths,
         scope,
       );
-      const status =
+      let status =
         outOfScope.length > 0 ? "conflicted" : verifiable ? "validated" : "pushed";
+
+      // A self-reported (declared) diff may never clear a conflict the
+      // event-driven review found in the *same* real Artifacts commit. This
+      // closes the race where the agent's self-report lands after the push
+      // event: only a real diff (an `artifacts` push) or a later event review of
+      // a *different* commit can lift a conflict.
+      if (source === "declared" && status !== "conflicted") {
+        const reviewRows = await repo.listReviews(id);
+        const clearedBySelfReport = reviewRows.some((r) => {
+          if (r.verdict !== "fail") return false;
+          try {
+            const signals = JSON.parse(r.signals) as { source?: string; after?: string };
+            return (
+              signals.source === "artifacts.repo.pushed" &&
+              signals.after === input.headCommit
+            );
+          } catch {
+            return false;
+          }
+        });
+        if (clearedBySelfReport) status = "conflicted";
+      }
 
       await repo.setHead(id, input.headCommit, status);
 
@@ -255,6 +293,130 @@ export function changesService(env: Env) {
       await coordinatorFor(env, change.repoName).release(id);
 
       return { change: { id, status: "merged", ref, mergeCommit }, mergeCommit };
+    },
+
+    /**
+     * Review a commit that landed via a real `git push`, driven by the Artifacts
+     * `cf.artifacts.repo.pushed` event (see `ReviewWorkflow`). This is the
+     * second defense layer: the change's scope is checked against the *actual*
+     * commit in Artifacts, not a self-report, so a push that never called the
+     * API is still reviewed.
+     *
+     * Matching is race-free: the managed harness pushes a scratch branch named
+     * `agent/<changeId[0:8]>`, so the branch alone identifies the change even
+     * before the agent reports a head commit. A push matching no change is
+     * recorded as `push.observed` (an uncoordinated commit) and left untouched.
+     *
+     * The review only *records*: it writes a tier-0 review row, sets the change
+     * status (validated | conflicted | pushed), and emits `review.recorded` on
+     * the repo bus. It never merges or releases the lease — promotion stays the
+     * agent's (or operator's) explicit next step.
+     */
+    async reviewLandedPush(event: PushEventLike) {
+      const repoName = event.source?.repoName ?? event.repoName ?? null;
+      const ref = event.payload?.ref ?? event.ref ?? null;
+      const before = event.payload?.before ?? event.before ?? null;
+      const after = event.payload?.after ?? event.after ?? null;
+
+      if (!repoName || !after) {
+        return {
+          matched: false as const,
+          reason: repoName ? "no_commit" : "no_repo",
+          repoName,
+          ref,
+          after,
+          matchedBy: null,
+        };
+      }
+
+      const branch = ref?.startsWith("refs/heads/")
+        ? ref.slice("refs/heads/".length)
+        : ref ?? "";
+
+      // Prefer the scratch-branch convention (`agent/<changeId[0:8]>`); fall
+      // back to a reported head commit for harnesses that name branches freely.
+      const byBranch = branch.startsWith("agent/")
+        ? (await repo.findByIdPrefix(repoName, branch.slice("agent/".length)))[0]
+        : undefined;
+      const change = byBranch ?? (await repo.findByHead(repoName, after))[0];
+      const matchedBy = byBranch ? ("branch" as const) : change ? ("head" as const) : null;
+
+      if (!change) {
+        await coordinatorFor(env, repoName).recordReview({
+          type: "push.observed",
+          repoName,
+          detail: { ref, before, after, uncoordinated: true },
+        });
+        return { matched: false as const, reason: "no_change", repoName, ref, after, matchedBy };
+      }
+
+      const scope = canonicalScope(JSON.parse(change.scope) as Scope);
+
+      // Read the *real* diff for the landed commit. An unreadable commit is
+      // unverifiable rather than an empty (silently passing) diff.
+      const commit = await reposRepository(env).readCommit(repoName, after);
+      const commitKnown = commit !== null;
+      const changedPaths = commitKnown
+        ? await reposRepository(env).changedPaths(repoName, after)
+        : [];
+
+      const { inScope, outOfScope, verifiable } = partitionPathsByScope(changedPaths, scope);
+      const review = tier0Review({
+        changedPaths,
+        inScope,
+        outOfScope,
+        verifiable: verifiable && commitKnown,
+      });
+
+      const status = !commitKnown
+        ? "pushed"
+        : outOfScope.length > 0
+          ? "conflicted"
+          : verifiable
+            ? "validated"
+            : "pushed";
+
+      await repo.insertReview({
+        id: crypto.randomUUID(),
+        changeId: change.id,
+        tier: 0,
+        verdict: review.verdict,
+        signals: JSON.stringify({
+          ...review.signals,
+          source: "artifacts.repo.pushed",
+          ref,
+          before,
+          after,
+          matchedBy,
+        }),
+        createdAt: Date.now(),
+      });
+
+      // Never downgrade a change that already merged (a promotion's merge push).
+      if (change.status !== "merged") {
+        await repo.setHead(change.id, after, status);
+      }
+
+      await coordinatorFor(env, repoName).recordReview({
+        changeId: change.id,
+        repoName,
+        agentId: change.agentId ?? undefined,
+        detail: { verdict: review.verdict, status, after, ref, matchedBy, outOfScope },
+      });
+
+      return {
+        matched: true as const,
+        changeId: change.id,
+        repoName,
+        ref,
+        after,
+        matchedBy,
+        verdict: review.verdict,
+        status,
+        inScope,
+        outOfScope,
+        changedPaths,
+      };
     },
 
     /**
