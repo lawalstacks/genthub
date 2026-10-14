@@ -130,6 +130,7 @@ export function SettingsPage() {
                   <div className="min-w-0">
                     <Field label="Provider label">
                       <Input
+                        aria-label="Provider label"
                         className="w-full min-w-0"
                         placeholder="e.g. OpenRouter"
                         value={providerLabel}
@@ -141,6 +142,7 @@ export function SettingsPage() {
                   <div className="min-w-0">
                     <Field label="Model">
                       <Input
+                        aria-label="Model"
                         className="w-full min-w-0"
                         placeholder="e.g. openai/gpt-4o-mini"
                         value={model}
@@ -152,6 +154,7 @@ export function SettingsPage() {
                 </div>
                 <Field label="Base URL">
                   <Input
+                    aria-label="Base URL"
                     className="w-full min-w-0"
                     placeholder="https://openrouter.ai/api/v1"
                     value={baseUrl}
@@ -161,6 +164,7 @@ export function SettingsPage() {
                 </Field>
                 <Field label="API key">
                   <Input
+                    aria-label="API key"
                     type="password"
                     autoComplete="off"
                     className="w-full min-w-0"
@@ -199,6 +203,7 @@ export function SettingsPage() {
                 {aiChoice === CUSTOM_MODEL ? (
                   <Field label="Custom model id">
                     <Input
+                      aria-label="Custom model id"
                       className="w-full min-w-0"
                       placeholder="@cf/your-org/your-model"
                       value={aiModel}

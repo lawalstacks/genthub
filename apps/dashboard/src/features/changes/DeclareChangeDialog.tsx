@@ -177,6 +177,7 @@ export function DeclareChangeDialog({ open, onOpenChange }: Props) {
               required
             >
               <Input
+                aria-label="Scope paths"
                 value={paths}
                 onChange={(e) => setPaths(e.target.value)}
                 placeholder="src/health.ts src/routes"

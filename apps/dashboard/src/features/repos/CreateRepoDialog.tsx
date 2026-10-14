@@ -109,6 +109,7 @@ export function CreateRepoDialog({ open, onOpenChange }: Props) {
               required
             >
               <Input
+                aria-label="Name"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 placeholder="checkout-service"

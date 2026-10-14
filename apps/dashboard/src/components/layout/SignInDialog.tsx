@@ -103,6 +103,7 @@ export function SignInDialog({ open, onOpenChange }: SignInDialogProps) {
             >
               <Field label="Work email" required>
                 <Input
+                  aria-label="Work email"
                   type="email"
                   autoComplete="email"
                   placeholder="you@example.com"
@@ -173,6 +174,7 @@ export function SignInDialog({ open, onOpenChange }: SignInDialogProps) {
             >
               <Field label="6-digit code" description={`Sent to ${email}`}>
                 <Input
+                  aria-label="6-digit code"
                   inputMode="numeric"
                   autoComplete="one-time-code"
                   placeholder="000000"

@@ -116,6 +116,7 @@ export function DispatchRunDialog({ open, onOpenChange, taskId }: Props) {
               required
             >
               <Input
+                aria-label="Scope paths"
                 value={paths}
                 onChange={(e) => setPaths(e.target.value)}
                 placeholder="src/api, docs"
@@ -124,6 +125,7 @@ export function DispatchRunDialog({ open, onOpenChange, taskId }: Props) {
             </Field>
             <Field label="Intent" description="Overrides the goal in the declared scope.">
               <Input
+                aria-label="Intent"
                 value={intent}
                 onChange={(e) => setIntent(e.target.value)}
                 placeholder="Add a /health endpoint"

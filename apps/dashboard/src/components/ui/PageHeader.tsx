@@ -12,7 +12,7 @@ export function PageHeader({ title, description, actions }: PageHeaderProps) {
   return (
     <div className="mb-6 flex flex-wrap items-start justify-between gap-4">
       <div className="min-w-0">
-        <Text variant="heading1" as="h1">
+        <Text variant="heading" size="lg" as="h1" DANGEROUS_className="text-3xl">
           {title}
         </Text>
         {description ? <Text variant="secondary">{description}</Text> : null}

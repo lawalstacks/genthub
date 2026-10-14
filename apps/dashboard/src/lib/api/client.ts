@@ -14,6 +14,31 @@ export class ApiError extends Error {
 const BASE = "/v1";
 
 /**
+ * Operator-token mode: the deployment's admin token pasted into the console
+ * (localStorage) and sent as a Bearer header on every request. This is the
+ * zero-email path for judges/self-hosters — cookie sessions remain the
+ * default when no token is stored.
+ */
+const OPERATOR_TOKEN_KEY = "genthub_operator_token";
+
+export function getOperatorToken(): string | null {
+  try {
+    return localStorage.getItem(OPERATOR_TOKEN_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function setOperatorToken(token: string | null): void {
+  try {
+    if (token) localStorage.setItem(OPERATOR_TOKEN_KEY, token);
+    else localStorage.removeItem(OPERATOR_TOKEN_KEY);
+  } catch {
+    /* private mode — token just won't persist */
+  }
+}
+
+/**
  * Thin fetch wrapper: same-origin, JSON in/out, cookie-aware, structured errors.
  * Every feature goes through this — no ad-hoc fetch calls in components.
  */

@@ -125,6 +125,7 @@ export function ImportRepoDialog({ open, onOpenChange }: Props) {
               required
             >
               <Input
+                aria-label="Git URL"
                 value={url}
                 onChange={(e) => setUrl(e.target.value)}
                 placeholder="https://github.com/cloudflare/workers-sdk.git"
@@ -138,6 +139,7 @@ export function ImportRepoDialog({ open, onOpenChange }: Props) {
               required
             >
               <Input
+                aria-label="Repository name"
                 value={effectiveName}
                 onChange={(e) => {
                   setNameTouched(true);

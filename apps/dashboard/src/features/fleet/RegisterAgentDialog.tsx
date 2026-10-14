@@ -99,6 +99,7 @@ export function RegisterAgentDialog({ open, onOpenChange }: Props) {
           >
             <Field label="Name" required>
               <Input
+                aria-label="Name"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 placeholder="architect-agent"

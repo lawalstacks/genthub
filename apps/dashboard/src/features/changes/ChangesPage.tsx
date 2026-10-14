@@ -290,6 +290,7 @@ function ChangeDetail({ change }: { change: Change }) {
                   description="Full SHA that already exists in the repo."
                 >
                   <Input
+                    aria-label="Push head commit"
                     value={head}
                     onChange={(e) => setHead(e.target.value)}
                     placeholder="40-char commit SHA"
@@ -543,6 +544,7 @@ function ReviewPanel({ change }: { change: Change }) {
         <div className="flex items-center gap-2">
           <div className="flex-1">
             <Input
+              aria-label="Reviewer agent id"
               value={requestedFrom}
               onChange={(e) => setRequestedFrom(e.target.value)}
               placeholder="Reviewer agent id (optional — empty = open to anyone)"
@@ -560,6 +562,7 @@ function ReviewPanel({ change }: { change: Change }) {
           Verdict reason
         </Text>
         <Input
+          aria-label="Verdict reason"
           value={reason}
           onChange={(e) => setReason(e.target.value)}
           placeholder="Why? Recorded with the verdict (optional)"
