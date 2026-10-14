@@ -49,6 +49,8 @@ export interface Run {
   id: string;
   taskId: string;
   repoName: string;
+  /** The run's own fork of the repo — clone/push happen only here (fork-per-run). */
+  forkRepo?: string | null;
   agentId?: string | null;
   status: string;
   /** Durable Workflow instance id driving the run. */
@@ -69,6 +71,8 @@ export interface Change {
   taskId: string;
   agentId: string;
   repoName: string;
+  /** The fork this change was declared against (fork-per-run), null = shared-repo flow. */
+  forkRepo?: string | null;
   branch: string;
   intent: string;
   scope: Scope;
@@ -332,4 +336,25 @@ export interface DeclaredChange {
 export interface PromoteResult {
   change: { id: string; status: string; ref: string; mergeCommit: string | null };
   mergeCommit: string | null;
+}
+
+/** GET /settings/model — the platform model configuration (BYOK). */
+export interface ModelSettings {
+  mode: "custom" | "workers-ai";
+  baseUrl: string | null;
+  model: string | null;
+  providerLabel: string | null;
+  /** Whether a provider key is stored — the key itself is never returned. */
+  apiKeySet: boolean;
+  aiModel: string;
+  updatedAt: number | null;
+}
+
+/** PUT /settings/model — the write shape (key omitted = keep, "" = clear). */
+export interface ModelSettingsInput {
+  baseUrl?: string;
+  model?: string;
+  apiKey?: string;
+  providerLabel?: string;
+  aiModel?: string;
 }

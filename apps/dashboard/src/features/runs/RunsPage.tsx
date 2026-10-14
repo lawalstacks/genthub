@@ -10,10 +10,12 @@ import {
   Text,
 } from "@cloudflare/kumo";
 import { RocketLaunchIcon } from "@phosphor-icons/react";
+import { Link } from "react-router-dom";
 import { useRuns } from "../../lib/api/queries";
 import { relativeTime, shortId, toMs } from "../../lib/format";
 import { usePaged } from "../../lib/usePaged";
 import type { Run } from "../../lib/api/types";
+import { repoDetailPath } from "../../components/layout/nav";
 import { PageHeader } from "../../components/ui/PageHeader";
 import { StatCard } from "../../components/ui/StatCard";
 import { SectionCard } from "../../components/ui/SectionCard";
@@ -100,13 +102,14 @@ export function RunsPage() {
             emptyTitle="No runs yet"
             emptyDescription="Dispatch a task to execute it in the managed runner."
             onRetry={() => runs.refetch()}
-            skeleton={<SkeletonTable rows={6} cols={6} />}
+            skeleton={<SkeletonTable rows={6} cols={7} />}
           >
             <Table>
               <Table.Header>
                 <Table.Row>
                   <Table.Head>Goal</Table.Head>
                   <Table.Head>Repo</Table.Head>
+                  <Table.Head>Fork</Table.Head>
                   <Table.Head>Status</Table.Head>
                   <Table.Head>Change</Table.Head>
                   <Table.Head>Started</Table.Head>
@@ -125,6 +128,19 @@ export function RunsPage() {
                       <Text variant="secondary" size="sm">
                         {r.repoName}
                       </Text>
+                    </Table.Cell>
+                    <Table.Cell>
+                      {r.forkRepo ? (
+                        <Link
+                          to={repoDetailPath(r.forkRepo)}
+                          title={r.forkRepo}
+                          className="font-mono text-xs text-kumo-subtle underline-offset-2 hover:underline"
+                        >
+                          {r.forkRepo.slice(0, 16)}…
+                        </Link>
+                      ) : (
+                        <span className="text-sm text-kumo-subtle">—</span>
+                      )}
                     </Table.Cell>
                     <Table.Cell>
                       <StatusBadge status={r.status} />
@@ -185,6 +201,17 @@ function RunDetail({ run }: { run: Run }) {
         </Text>
         <Text variant="secondary" size="sm">
           Run <Code code={shortId(run.id)} /> · {run.repoName}
+          {run.forkRepo ? (
+            <>
+              {" · fork "}
+              <Link
+                to={repoDetailPath(run.forkRepo)}
+                className="font-mono underline-offset-2 hover:underline"
+              >
+                <Code code={run.forkRepo} />
+              </Link>
+            </>
+          ) : null}
         </Text>
       </div>
 

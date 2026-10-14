@@ -14,6 +14,7 @@ import {
 } from "@cloudflare/kumo";
 import { DialogHeader } from "../../components/ui/DialogHeader";
 import { PlusIcon } from "@phosphor-icons/react";
+import { Link } from "react-router-dom";
 import { useRepo } from "../../lib/repo-context";
 import { useChanges } from "../../lib/api/queries";
 import {
@@ -27,6 +28,7 @@ import { usePaged } from "../../lib/usePaged";
 import type { Change, PushValidation, ReviewSignals } from "../../lib/api/types";
 import { PageHeader } from "../../components/ui/PageHeader";
 import { SectionCard } from "../../components/ui/SectionCard";
+import { repoDetailPath } from "../../components/layout/nav";
 import { AsyncBoundary } from "../../components/ui/AsyncBoundary";
 import { TablePagination } from "../../components/ui/TablePagination";
 import { StatusBadge } from "../../components/ui/StatusBadge";
@@ -95,7 +97,7 @@ export function ChangesPage() {
           emptyTitle="No changes"
           emptyDescription="When agents declare changes against this repository they will show up here."
           onRetry={() => changes.refetch()}
-          skeleton={<SkeletonTable rows={6} cols={6} />}
+          skeleton={<SkeletonTable rows={6} cols={7} />}
         >
           <Table>
             <Table.Header>
@@ -103,6 +105,7 @@ export function ChangesPage() {
                 <Table.Head>Intent</Table.Head>
                 <Table.Head>Agent</Table.Head>
                 <Table.Head>Scope</Table.Head>
+                <Table.Head>Fork</Table.Head>
                 <Table.Head>Status</Table.Head>
                 <Table.Head>Created</Table.Head>
                 <Table.Head> </Table.Head>
@@ -125,6 +128,19 @@ export function ChangesPage() {
                     <Text variant="secondary" size="sm">
                       {scopeLabel(c.scope)}
                     </Text>
+                  </Table.Cell>
+                  <Table.Cell>
+                    {c.forkRepo ? (
+                      <Link
+                        to={repoDetailPath(c.forkRepo)}
+                        title={c.forkRepo}
+                        className="font-mono text-xs text-kumo-subtle underline-offset-2 hover:underline"
+                      >
+                        {c.forkRepo.slice(0, 16)}…
+                      </Link>
+                    ) : (
+                      <span className="text-sm text-kumo-subtle">—</span>
+                    )}
                   </Table.Cell>
                   <Table.Cell>
                     <StatusBadge status={c.status} />
@@ -202,6 +218,17 @@ function ChangeDetail({ change }: { change: Change }) {
           <span className="block">
             Change <Code code={shortId(change.id)} /> · {change.repoName} · branch{" "}
             <Code code={change.branch} />
+            {change.forkRepo ? (
+              <>
+                {" · fork "}
+                <Link
+                  to={repoDetailPath(change.forkRepo)}
+                  className="font-mono underline-offset-2 hover:underline"
+                >
+                  <Code code={change.forkRepo} />
+                </Link>
+              </>
+            ) : null}
           </span>
         }
       />
