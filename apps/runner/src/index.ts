@@ -17,6 +17,14 @@ interface Env {
   /** Shared secret required on every container-triggering endpoint. */
   RUNNER_SECRET?: string;
   ENVIRONMENT?: string;
+  /**
+   * Model access for the Phase 2 brain. Provider choice is never hard-coded
+   * here: config arrives per run from the platform (platform key) and the
+   * `env.AI` binding is the fallback for deployments with no key.
+   */
+  MODEL_API_KEY?: string;
+  AI?: unknown;
+  LOADER: unknown; // Dynamic worker loader (Code Mode, Phase 2.2)
 }
 
 /**
@@ -428,6 +436,9 @@ export default {
             [
               "set -e",
               `cd '${dir}'`,
+              // `git init` creates no remote; name origin so the push has a target
+              // (the original prod failure: `'origin' does not appear to be a repo`).
+              `git ${auth} remote add origin '${remote}'`,
               "git -c user.email=genthub@miiglu.com -c user.name=genthub add -A",
               "git -c user.email=genthub@miiglu.com -c user.name=genthub commit -q -m 'chore: seed repository'",
               `git ${auth} push -q origin 'HEAD:refs/heads/${targetRef}'`,
