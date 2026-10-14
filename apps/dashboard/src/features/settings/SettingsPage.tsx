@@ -1,11 +1,29 @@
 import { useEffect, useState } from "react";
-import { Banner, Button, Field, Input, Text } from "@cloudflare/kumo";
+import { Banner, Button, Field, Input, Select, Text } from "@cloudflare/kumo";
 import { PageHeader } from "../../components/ui/PageHeader";
 import { SectionCard } from "../../components/ui/SectionCard";
 import { useModelSettings } from "../../lib/api/queries";
 import { useSaveModelSettings } from "../../lib/api/mutations";
 import { useSession } from "../../lib/session";
 import { relativeTime, toMs } from "../../lib/format";
+
+/**
+ * Curated Workers AI options for the fallback picker. Presentation only — the
+ * runner never hard-codes a choice; anything not listed can be typed in via
+ * "Custom model id…" and any value flows through to the runner per run.
+ */
+const CUSTOM_MODEL = "__custom__";
+const AI_MODEL_CHOICES: { label: string; value: string }[] = [
+  { label: "@cf/meta/llama-3.1-8b-instruct — Llama 3.1 8B (default)", value: "@cf/meta/llama-3.1-8b-instruct" },
+  { label: "@cf/meta/llama-3.3-70b-instruct-fp8-fast — Llama 3.3 70B (fast)", value: "@cf/meta/llama-3.3-70b-instruct-fp8-fast" },
+  { label: "@cf/meta/llama-4-scout-17b-16e-instruct — Llama 4 Scout", value: "@cf/meta/llama-4-scout-17b-16e-instruct" },
+  { label: "@cf/meta/llama-4-maverick-17b-128e-instruct — Llama 4 Maverick", value: "@cf/meta/llama-4-maverick-17b-128e-instruct" },
+  { label: "@cf/qwen/qwen2.5-coder-32b-instruct — Qwen 2.5 Coder 32B", value: "@cf/qwen/qwen2.5-coder-32b-instruct" },
+  { label: "@cf/deepseek-ai/deepseek-r1-distill-qwen-32b — DeepSeek R1 32B", value: "@cf/deepseek-ai/deepseek-r1-distill-qwen-32b" },
+  { label: "@cf/meta/llama-3.1-70b-instruct — Llama 3.1 70B", value: "@cf/meta/llama-3.1-70b-instruct" },
+  { label: "Custom model id…", value: CUSTOM_MODEL },
+];
+const AI_MODEL_VALUES = AI_MODEL_CHOICES.map((c) => c.value);
 
 /**
  * Settings — the brain's configuration (Phase 2.1, BYOK).
@@ -26,6 +44,8 @@ export function SettingsPage() {
   /** Never holds the stored key: empty = keep whatever is stored server-side. */
   const [apiKey, setApiKey] = useState("");
   const [aiModel, setAiModel] = useState("");
+  /** Dropdown selection — `CUSTOM_MODEL` reveals the free-text input. */
+  const [aiChoice, setAiChoice] = useState<string>(AI_MODEL_VALUES[0]!);
 
   // Server state → form whenever a fresh copy loads (key excluded by design).
   useEffect(() => {
@@ -34,6 +54,8 @@ export function SettingsPage() {
     setModel(data.model ?? "");
     setProviderLabel(data.providerLabel ?? "");
     setAiModel(data.aiModel);
+    // Unknown stored id (typed previously) → open the dropdown on Custom.
+    setAiChoice(AI_MODEL_VALUES.includes(data.aiModel) ? data.aiModel : CUSTOM_MODEL);
     setApiKey("");
   }, [data]);
 
@@ -44,7 +66,8 @@ export function SettingsPage() {
       baseUrl,
       model,
       providerLabel,
-      aiModel,
+      // Dropdown wins unless "Custom model id…" is selected.
+      aiModel: aiChoice === CUSTOM_MODEL ? aiModel : aiChoice,
       // key === undefined → untouched field → server keeps the stored key;
       // key === "" (the remove button) → explicit clear.
       apiKey: key !== undefined ? key : apiKey !== "" ? apiKey : undefined,
@@ -166,14 +189,26 @@ export function SettingsPage() {
             >
               <div className="flex flex-col gap-3 p-4">
                 <Field label="Workers AI model">
-                  <Input
+                  <Select
+                    hideLabel
                     className="w-full min-w-0"
-                    placeholder="@cf/meta/llama-3.1-8b-instruct"
-                    value={aiModel}
-                    onChange={(e) => setAiModel(e.currentTarget.value)}
+                    items={AI_MODEL_CHOICES}
+                    value={aiChoice}
+                    onValueChange={(v) => setAiChoice(String(v ?? AI_MODEL_VALUES[0]))}
                     disabled={!user}
                   />
                 </Field>
+                {aiChoice === CUSTOM_MODEL ? (
+                  <Field label="Custom model id">
+                    <Input
+                      className="w-full min-w-0"
+                      placeholder="@cf/your-org/your-model"
+                      value={aiModel}
+                      onChange={(e) => setAiModel(e.currentTarget.value)}
+                      disabled={!user}
+                    />
+                  </Field>
+                ) : null}
               </div>
             </SectionCard>
 
