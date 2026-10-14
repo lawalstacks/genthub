@@ -169,7 +169,7 @@ export function ChangesPage() {
           if (!open) setSelected(null);
         }}
       >
-        <Dialog size="lg" className="p-6">
+        <Dialog size="lg" className="p-6 max-h-[85vh] overflow-y-auto">
           {selected ? <ChangeDetail key={selected.id} change={selected} /> : null}
         </Dialog>
       </Dialog.Root>
@@ -524,7 +524,7 @@ function ReviewPanel({ change }: { change: Change }) {
       )}
 
       <form
-        className="flex items-end gap-2"
+        className="space-y-1"
         onSubmit={(e) => {
           e.preventDefault();
           void run(async () => {
@@ -537,35 +537,34 @@ function ReviewPanel({ change }: { change: Change }) {
           });
         }}
       >
-        <div className="flex-1">
-          <Field
-            label="Request review"
-            description="Reviewer identity to assign — leave empty to open it to any reviewer."
-          >
+        <Text size="sm" bold>
+          Request review
+        </Text>
+        <div className="flex items-center gap-2">
+          <div className="flex-1">
             <Input
               value={requestedFrom}
               onChange={(e) => setRequestedFrom(e.target.value)}
-              placeholder="agent id (optional)"
+              placeholder="Reviewer agent id (optional — empty = open to anyone)"
               autoComplete="off"
             />
-          </Field>
+          </div>
+          <Button type="submit" size="sm" loading={requestReview.isPending}>
+            Request
+          </Button>
         </div>
-        <Button type="submit" size="sm" loading={requestReview.isPending}>
-          Request
-        </Button>
       </form>
 
-      <div className="flex items-end gap-2">
-        <div className="flex-1">
-          <Field label="Verdict reason" description="Recorded with the verdict (optional).">
-            <Input
-              value={reason}
-              onChange={(e) => setReason(e.target.value)}
-              placeholder="why?"
-              autoComplete="off"
-            />
-          </Field>
-        </div>
+      <div className="space-y-1">
+        <Text size="sm" bold>
+          Verdict reason
+        </Text>
+        <Input
+          value={reason}
+          onChange={(e) => setReason(e.target.value)}
+          placeholder="Why? Recorded with the verdict (optional)"
+          autoComplete="off"
+        />
       </div>
 
       {message ? (
