@@ -24,5 +24,7 @@ export function changesRepository(env: Env) {
     findTask: (id: string) => db.select().from(tasks).where(eq(tasks.id, id)).limit(1),
     setStatus: (id: string, status: string) =>
       db.update(changes).set({ status }).where(eq(changes.id, id)),
+    setHead: (id: string, headCommit: string, status: string) =>
+      db.update(changes).set({ headCommit, status }).where(eq(changes.id, id)),
   };
 }

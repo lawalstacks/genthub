@@ -29,6 +29,7 @@
 
   "vars": {
     "ADMIN_TOKEN": "test-admin-token",
-    "ENVIRONMENT": "test"
+    "ENVIRONMENT": "test",
+    "SESSION_SECRET": "test-session-secret"
   }
 }

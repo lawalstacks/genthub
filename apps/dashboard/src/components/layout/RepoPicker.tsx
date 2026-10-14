@@ -19,7 +19,7 @@ export function RepoPicker() {
   return (
     <Select
       aria-label="Repository"
-      className="w-64"
+      className="w-28 min-w-0 sm:w-64"
       items={items}
       value={repo}
       onValueChange={(v) => v && setRepo(String(v))}

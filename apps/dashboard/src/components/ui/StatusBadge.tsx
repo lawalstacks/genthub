@@ -4,14 +4,17 @@ import type { BadgeVariant } from "@cloudflare/kumo";
 /** Map a lifecycle status to a semantic badge variant. */
 function statusVariant(status: string): BadgeVariant {
   const s = status.toLowerCase();
-  if (["merged", "done", "complete", "completed", "active", "granted", "approved", "success"].includes(s)) {
+  if (["merged", "done", "complete", "completed", "active", "granted", "approved", "success", "validated"].includes(s)) {
     return "success";
   }
-  if (["failed", "blocked", "denied", "abandoned", "expired", "rejected", "error"].includes(s)) {
+  if (["failed", "blocked", "denied", "abandoned", "expired", "rejected", "error", "conflicted"].includes(s)) {
     return "error";
   }
   if (["pending", "declared", "leased", "waiting", "queued", "in_review", "in-progress"].includes(s)) {
     return "warning";
+  }
+  if (["pushed"].includes(s)) {
+    return "info";
   }
   return "secondary";
 }

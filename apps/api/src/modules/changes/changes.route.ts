@@ -1,5 +1,5 @@
 import { createRoute } from "@hono/zod-openapi";
-import { requireAdmin } from "../../lib/auth";
+import { requireActor, createdByOf } from "../../lib/actor";
 import { ErrorSchema, createRouter } from "../../lib/openapi";
 import { changesService } from "./changes.service";
 import {
@@ -10,8 +10,11 @@ import {
   DeclareChangeBody,
   DeclaredChangeSchema,
   LeaseDeniedSchema,
+  LeaseTokenSchema,
   OverlapBody,
   OverlapResultSchema,
+  PushChangeBody,
+  PushResultSchema,
   ReleaseResultSchema,
 } from "./changes.validator";
 
@@ -50,7 +53,9 @@ const declareRoute = createRoute({
   path: "/",
   tags: ["changes"],
   summary: "Declare an intent and attempt to lease it (atomic)",
-  middleware: [requireAdmin],
+  description:
+    "Open playground: any signed-in user can declare an intent and attempt a scoped lease. The actor is stamped as the creator.",
+  middleware: [requireActor],
   request: { body: { content: { "application/json": { schema: DeclareChangeBody } } } },
   responses: {
     201: {
@@ -69,7 +74,8 @@ const declareRoute = createRoute({
 
 changesRouter.openapi(declareRoute, async (c) => {
   const body = c.req.valid("json");
-  const result = await changesService(c.env).declare(body);
+  const actor = c.get("actor");
+  const result = await changesService(c.env).declare(body, createdByOf(actor));
   if (!result.leased) {
     return c.json(
       {
@@ -91,7 +97,7 @@ const releaseRoute = createRoute({
   path: "/{id}/release",
   tags: ["changes"],
   summary: "Release a change's lease",
-  middleware: [requireAdmin],
+  middleware: [requireActor],
   request: { params: ChangeIdParam },
   responses: {
     200: {
@@ -99,13 +105,73 @@ const releaseRoute = createRoute({
       content: { "application/json": { schema: ReleaseResultSchema } },
     },
     404: { description: "Not found", content: { "application/json": { schema: ErrorSchema } } },
+    403: { description: "Forbidden — not the owner", content: { "application/json": { schema: ErrorSchema } } },
     ...authResponses,
   },
 });
 
 changesRouter.openapi(releaseRoute, async (c) => {
   const { id } = c.req.valid("param");
-  return c.json(await changesService(c.env).release(id), 200);
+  const actor = c.get("actor");
+  return c.json(await changesService(c.env).release(id, actor), 200);
+});
+
+// POST /v1/changes/{id}/token — mint the scoped write token for a leased change
+const tokenRoute = createRoute({
+  method: "post",
+  path: "/{id}/token",
+  tags: ["changes"],
+  summary: "Mint the scoped Artifacts write token for a leased change",
+  description:
+    "Coordination enforces access: a write token is issued only while the change holds a live lease, and its TTL is clamped so it never outlives the lease. No lease, no key.",
+  middleware: [requireActor],
+  request: { params: ChangeIdParam },
+  responses: {
+    200: {
+      description: "Scoped write token",
+      content: { "application/json": { schema: LeaseTokenSchema } },
+    },
+    404: { description: "Not found", content: { "application/json": { schema: ErrorSchema } } },
+    403: { description: "Forbidden — not the owner", content: { "application/json": { schema: ErrorSchema } } },
+    409: { description: "No active lease", content: { "application/json": { schema: ErrorSchema } } },
+    ...authResponses,
+  },
+});
+
+changesRouter.openapi(tokenRoute, async (c) => {
+  const { id } = c.req.valid("param");
+  return c.json(await changesService(c.env).mintLeaseToken(id, c.get("actor")), 200);
+});
+
+// POST /v1/changes/{id}/push — record a head commit and validate the diff
+const pushRoute = createRoute({
+  method: "post",
+  path: "/{id}/push",
+  tags: ["changes"],
+  summary: "Record a pushed head commit and validate the diff against the lease",
+  description:
+    "The verifier half of the invitation model. A lease is a promise about what an agent will touch; push-time validation checks the actual changed paths against the declared scope. Out-of-scope paths mark the change conflicted.",
+  middleware: [requireActor],
+  request: {
+    params: ChangeIdParam,
+    body: { content: { "application/json": { schema: PushChangeBody } } },
+  },
+  responses: {
+    200: {
+      description: "Push recorded",
+      content: { "application/json": { schema: PushResultSchema } },
+    },
+    404: { description: "Not found", content: { "application/json": { schema: ErrorSchema } } },
+    403: { description: "Forbidden — not the owner", content: { "application/json": { schema: ErrorSchema } } },
+    ...authResponses,
+  },
+});
+
+changesRouter.openapi(pushRoute, async (c) => {
+  const { id } = c.req.valid("param");
+  const body = c.req.valid("json");
+  const actor = c.get("actor");
+  return c.json(await changesService(c.env).push(id, body, actor), 200);
 });
 
 // POST /v1/changes/check-overlap — pure predicate exposed for tooling/agents
@@ -114,7 +180,7 @@ const overlapRoute = createRoute({
   path: "/check-overlap",
   tags: ["changes"],
   summary: "Check whether two scopes overlap (pure predicate)",
-  middleware: [requireAdmin],
+  middleware: [requireActor],
   request: { body: { content: { "application/json": { schema: OverlapBody } } } },
   responses: {
     200: {

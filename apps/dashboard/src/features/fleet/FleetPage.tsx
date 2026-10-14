@@ -8,6 +8,7 @@ import { SectionCard } from "../../components/ui/SectionCard";
 import { AsyncBoundary } from "../../components/ui/AsyncBoundary";
 import { TablePagination } from "../../components/ui/TablePagination";
 import { StatusBadge } from "../../components/ui/StatusBadge";
+import { SkeletonStatCard, SkeletonTable } from "../../components/ui/Skeleton";
 
 export function FleetPage() {
   const agents = useAgents();
@@ -15,6 +16,7 @@ export function FleetPage() {
 
   const agentList = agents.data ?? [];
   const taskList = tasks.data ?? [];
+  const loading = agents.isLoading && agents.data === undefined;
 
   const agentPages = usePaged(agentList);
   const taskPages = usePaged(taskList);
@@ -26,20 +28,29 @@ export function FleetPage() {
         description="The actors doing the work and the tasks they are serving."
       />
 
-      <Grid variant="4up" gap="base">
-        <StatCard label="Registered agents" value={agentList.length} hint="All trust tiers" />
-        <StatCard
-          label="Trusted agents"
-          value={agentList.filter((a) => a.trustTier > 0).length}
-          hint="Tier > 0"
-        />
-        <StatCard label="Tasks" value={taskList.length} hint="Across all repos" />
-        <StatCard
-          label="Open tasks"
-          value={taskList.filter((t) => t.status !== "done" && t.status !== "completed").length}
-          hint="Not yet complete"
-        />
-      </Grid>
+      {loading ? (
+        <Grid variant="4up" gap="base">
+          <SkeletonStatCard />
+          <SkeletonStatCard />
+          <SkeletonStatCard />
+          <SkeletonStatCard />
+        </Grid>
+      ) : (
+        <Grid variant="4up" gap="base">
+          <StatCard label="Registered agents" value={agentList.length} hint="All trust tiers" />
+          <StatCard
+            label="Trusted agents"
+            value={agentList.filter((a) => a.trustTier > 0).length}
+            hint="Tier > 0"
+          />
+          <StatCard label="Tasks" value={taskList.length} hint="Across all repos" />
+          <StatCard
+            label="Open tasks"
+            value={taskList.filter((t) => t.status !== "done" && t.status !== "completed").length}
+            hint="Not yet complete"
+          />
+        </Grid>
+      )}
 
       <div className="mt-6 grid gap-6 lg:grid-cols-2">
         <SectionCard
@@ -55,6 +66,7 @@ export function FleetPage() {
             emptyTitle="No agents registered"
             emptyDescription="Agents register when they first authenticate."
             onRetry={() => agents.refetch()}
+            skeleton={<SkeletonTable rows={6} cols={3} />}
           >
             <Table>
               <Table.Header>
@@ -99,6 +111,7 @@ export function FleetPage() {
             emptyTitle="No tasks yet"
             emptyDescription="Declare a task to give the fleet something to coordinate around."
             onRetry={() => tasks.refetch()}
+            skeleton={<SkeletonTable rows={5} cols={3} />}
           >
             <Table>
               <Table.Header>

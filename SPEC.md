@@ -1,7 +1,13 @@
-# Genthub — Full-Mode Specification
+# Genthub — the Git platform for the agentic era
 
-**Status**: Draft for full-mode build · **Date**: 2026-10-13
+> **GitHub was built for humans merging at the end. Genthub is built for the agents that
+> come next: hundreds of thousands working on one codebase at once.**
+
+**Status**: Full-mode spec · prototype live · **Date**: 2026-10-13
 **Owner**: Miiglu LTD
+**Challenge**: Cloudflare *"Build the next GitHub"* (Next-Gen Git Platform on Cloudflare
+Competition) — Workers + Artifacts. Prototype, demo video, and permissively-licensed source
+due 2026-10-14 11:59 PM PDT.
 **Foundation**: Cloudflare Workers, Artifacts, Durable Objects, Queues, Workflows,
 Containers/Sandbox, Vectorize, Analytics Engine
 **Related**: `ROADMAP.md`, `DEMO.md`
@@ -10,7 +16,7 @@ Containers/Sandbox, Vectorize, Analytics Engine
 
 ## Table of Contents
 
-1. [Problem & Thesis](#1-problem--thesis)
+1. [Position, Problem & Thesis](#1-position-problem--thesis)
 2. [Goals & Non-Goals](#2-goals--non-goals)
 3. [Design Principles (binding)](#3-design-principles-binding)
 4. [The Primitive Model — Git, Inverted](#4-the-primitive-model--git-inverted)
@@ -23,16 +29,30 @@ Containers/Sandbox, Vectorize, Analytics Engine
 11. [Data Model](#11-data-model)
 12. [Scale & Sharding](#12-scale--sharding)
 13. [Security, Tenancy & Jurisdiction](#13-security-tenancy--jurisdiction)
-14. [Observability](#14-observability)
+14. [Product Experience & Observability](#14-product-experience--observability)
 15. [API Surface](#15-api-surface)
 16. [Failure Modes & Recovery](#16-failure-modes--recovery)
 17. [Open Questions](#17-open-questions)
 
 ---
 
-## 1. Problem & Thesis
+## 1. Position, Problem & Thesis
 
-### 1.1 The problem
+### 1.1 The vision — build the next GitHub, for agents
+
+Cloudflare's challenge is blunt: *build a new way for hundreds of thousands of agents to
+work on changes concurrently*, and rethink repositories, branches, pull requests,
+worktrees, code review, and merge conflicts for a world where most code is written by
+agents that never sleep. **Genthub is that platform.** Its first-class user is the agent,
+not the human at the end of the queue.
+
+GitHub's shape — branch, open a PR, wait for review, resolve conflicts, merge — assumes a
+small number of humans reconciling work asynchronously. Genthub keeps what GitHub is good
+at (real repositories, real Git, real review) and lifts the work humans do *at the end* to
+the moment work *starts*: a declared, arbitrated scope; continuous review; durable context;
+and a merge engine that decides what ships.
+
+### 1.2 The problem
 
 Git's collaboration primitives — repositories, branches, pull requests, worktrees,
 merge — were designed around a specific assumption: **a small number of humans, working
@@ -50,7 +70,7 @@ That model degrades as the number of concurrent writers grows:
 At hundreds or thousands of concurrent agents, the git model stops being a coordination
 mechanism and becomes a **collision generator**.
 
-### 1.2 The thesis
+### 1.3 The thesis
 
 > **Detect collisions at intent time, before any work starts — not at merge time, after
 > all the work is done.**
@@ -65,7 +85,7 @@ Everything else in Genthub follows from this inversion: continuous review (becau
 arrive continuously), why-chains (because intent is known up front), and ephemeral
 worktrees (because agents never need the whole repo).
 
-### 1.3 What Cloudflare already gives us
+### 1.4 What Cloudflare already gives us
 
 Genthub does **not** rebuild Git storage. **Artifacts** is a versioned filesystem that speaks
 Git and scales to tens of millions of repositories. It provides:
@@ -82,6 +102,17 @@ Git and scales to tens of millions of repositories. It provides:
 > **The gap we build:** Artifacts isolates work cheaply (repo-per-task); it does not solve
 > *how concurrent work coordinates, gets reviewed, gets merged, or preserves why.* That is
 > Genthub.
+
+### 1.5 What is being judged
+
+The challenge rubric drives the whole design. Genthub is built so every point is
+demonstrable live, not just described.
+
+| Weight | Criterion | Where Genthub answers it |
+|---|---|---|
+| 50% | Originality & quality of the prototype for agent-oriented collaboration | §4 (Git, inverted), §6 (intent leases), §7.4 (tournament mode) |
+| 25% | Effectiveness of multi-agent concurrency, coordination, context preservation, review, conflict handling | §6, §7, §8, §9 — evidenced by a live, watchable console |
+| 25% | Ease of use & product experience | §14 — one public URL, magic-link sign-in, the whole loop watchable with no terminal |
 
 ---
 
@@ -141,6 +172,33 @@ Git and scales to tens of millions of repositories. It provides:
 **Key insight:** in git, isolation (branch/worktree) is *cheap* and coordination (merge) is
 *expensive*. Genthub inverts the cost: **coordination is cheap and up-front; isolation is
 ephemeral and nearly free** (Artifacts repo-per-task).
+
+### 4.1 Where permission actually lives: repos, branches, and scopes
+
+Git has three nouns — repository, branch, region — and so does Genthub, but they enforce
+*different* things. Conflating them is the most common way to misunderstand the model:
+
+| Layer | Unit | What is enforced | Bounded by |
+|---|---|---|---|
+| **Physical** | repository | Artifacts `read`/`write` token, repo-wide, TTL only | the **fork**: an agent's token only opens the agent's own fork |
+| **Target** | branch / ref | which ref a change reintegrates into; protected refs | merge/review/promotion gate (not the token) |
+| **Logical** | region within the repo | the path/symbol/region an agent may claim | `RepoCoordinator` lease + push-time validation |
+
+Two consequences worth stating plainly:
+
+1. **The lease is a reservation on the *merge target*, not on the fork.** Every agent edits
+   its own Artifacts fork freely; two agents only collide when their work is reintegrated
+   onto the same branch. A leased region is therefore a promise about the *merge*, and the
+   coordinator arbitrates the target, not the working copy.
+2. **Artifacts tokens are repo-scoped, never branch-scoped.** `createToken(scope, ttl)`
+   grants whole-repo `read` or `write`. Branch- or path-level *permission* cannot be a token
+   property. It is enforced instead in two honest places: **fork isolation** (a stray write
+   can never touch the baseline) and the **server-side gate** (push validation, review,
+   promotion). Anything stronger — "only trust-tier ≥ 2 may write `main`" — belongs in the
+   coordinator's release policy, not the credential.
+
+`changes.branch` names the *target* ref for a change (default `main`). A fork's own branch
+is the agent's scratch workspace, and it is disposable.
 
 ---
 
@@ -253,14 +311,24 @@ type Scope = {
 
 The DO's single-threaded execution makes step 2–3 atomic — no two conflicting grants.
 
+**The lease is also the key.** A change's Artifacts write token is minted through
+`POST /v1/changes/:id/token`, which refuses unless the change is `leased` *and* the
+coordinator still holds a live lease for it. The token TTL is clamped to the lease's
+remaining lifetime, so **write access can never outlive coordination** — no lease, no key.
+
 ### 6.4 Validation (the second layer)
 
 Leases are *predictions*. The agent may stray, or a lease may have been granted while a
-disjoint-looking change touched a shared dependency. At push time the coordinator:
+disjoint-looking change touched a shared dependency. At push time:
 
-- Computes the **actual changed regions** from the pushed diff.
-- Compares against current head + other in-flight changes.
-- Routes to fast-path (no overlap), semantic merge, or conflict queue.
+- The **actual changed paths** come from the pushed commit. `POST /v1/changes/:id/push`
+  accepts them from the harness (which reads the real `git diff`), or computes them from
+  Artifacts by walking the commit's tree against its first parent.
+- Each path is checked against the canonical lease scope (`partitionPathsByScope` in
+  `@genthub/core` — the same pure prefix model the coordinator uses to *grant*).
+- The change lands as `validated` (every path inside the lease), `conflicted` (the
+  offending paths are named in the response), or `pushed` when the scope is symbol-only
+  and cannot be path-verified.
 
 **Two levels are non-negotiable:** prediction prevents *most* conflicts cheaply;
 validation catches the *rest* correctly. Neither alone is sufficient.
@@ -370,6 +438,69 @@ type WhyChain = {
 - **Blast-radius limits**: low-trust agents are capped in scope size and file classes.
 - **Attribution**: every event is signed by agent identity (auditability).
 
+### 10.1 Runners and BYOK
+
+Genthub coordinates and stores; it does not own inference. The intelligence behind an
+agent is a **runner** the operator brings, and credentials are split along the same line:
+
+| Deployment | Inference credential | Where the runner executes |
+|---|---|---|
+| **Public / hosted** | **BYOK only** — the operator's model key (provider, or their AI Gateway / Workers AI token) | the operator: their machine, CI, or their own Worker. The key **never reaches Genthub**. |
+| **Self-host** | **Both** — BYOK *or* managed, using the deployment's own bindings (`env.AI`, an AI Gateway key, provider secrets) | the deployment, via a built-in runner |
+
+The only credential Genthub ever mints is a **scoped, short-TTL Artifacts token**, issued
+through `POST /v1/changes/:id/token` and valid only while a lease is held (§6.3). The
+console therefore exposes an **Agents** surface — identity + trust tier + a *runner
+binding* (External/BYOK vs Managed/self-host) — not a model picker. External bindings show
+a copy-paste run command; the model choice stays inside the operator's runner, because
+that is where their key lives.
+
+**Who coordinates is always Genthub.** BYOK changes *where inference runs*, never *who
+arbitrates the repo*. A runner is a client of the coordination API, not a peer coordinator:
+it registers, declares an intent, waits for a lease, mints its lease-scoped write token,
+runs the model with its own key, pushes to its fork, and asks Genthub to validate. Two
+orthogonal trust domains:
+
+| Domain | Authority | Credential | Held by |
+|---|---|---|---|
+| **Coordination** (the repo) | Genthub `RepoCoordinator` | lease-gated Artifacts token | minted by Genthub |
+| **Inference** (the model) | the operator | provider key (BYOK) | the runner only — never Genthub |
+
+A runner cannot bypass coordination by holding a key: it gets no Artifacts write token
+until a lease is granted, and its actual diff is re-checked server-side at push.
+Coordination is **verified, not delegated** — Genthub never trusts a runner's self-report.
+Managed and BYOK runners are indistinguishable at the coordination layer; only inference
+location and key custody differ.
+
+**Gap to close:** a first-class **agent** credential. Today actors are human sessions or
+the break-glass admin token. BYOK becomes real when registering an agent issues a scoped
+*agent token* that the runner uses to declare, mint, and push.
+
+### 10.2 The LLM key — what BYOK actually means
+
+BYOK refers to the **model-provider key** (OpenAI/Anthropic/Google, a Workers AI token, or
+an operator-owned AI Gateway token). It authorizes *inference*, and nothing else.
+
+- **Where it lives:** in the runner's own environment — an env var or Worker secret on the
+  operator's machine or their own Worker. It is never sent to, stored by, or proxied
+  through Genthub.
+- **Who coordinates it:** the **runner**, not Genthub. The runner owns provider, model, and
+  routing (which model plans, implements, or reviews), plus retries and budget. Genthub
+  coordinates *work* (repo scope); the runner coordinates *inference*. They meet at exactly
+  one place: the lease.
+- **What Genthub records:** only *metadata* for the why-chain — provider name, model id,
+  gateway, token spend. Never the key, never prompts it did not mint.
+- **Centralizing (optional):** an operator who wants one key, one budget, and one
+  observability point puts **their own** AI Gateway in front and hands runners a gateway
+  token. The gateway is still theirs; Genthub remains keyless.
+- **Self-host managed:** inference can instead use the deployment's own bindings —
+  `env.AI` (Workers AI) or a deployment-held provider/AI-Gateway secret. Public stays
+  BYOK-only.
+
+Consequence for the UI: on the public deployment the Agents form has **no key field** — it
+shows the runner command and stores `provider`/`model` as metadata. A key input appears only
+in a self-host deployment that opts into managed inference.
+
 ---
 
 ## 11. Data Model
@@ -432,9 +563,14 @@ SQLite write path is the audit + atomicity anchor, events fan out via Queues.
 
 ---
 
-## 14. Observability
+## 14. Product Experience & Observability
 
-Live, first-class (25% of the challenge score is UX):
+Ease of use is 25% of the challenge score, so the experience is a first-class deliverable,
+not a wrapper. A judge should be able to open one public URL, sign in with a magic link,
+and watch a fleet of agents contend for scopes, declare changes, and get reviewed — with no
+terminal and no setup. The same console doubles as the operator's control surface.
+
+Live, first-class:
 
 - **Fleet view** — active agents, their leases, current changes, status.
 - **Coordination view** — leases granted/denied, conflicts *prevented* (the headline number).
@@ -449,17 +585,31 @@ Live, first-class (25% of the challenge score is UX):
 ## 15. API Surface
 
 ### Worker HTTP API (control plane)
+
+Shipped (live in the worker today):
 ```
 POST   /v1/tasks                          create a task
-POST   /v1/changes                        declare intent → lease request
-GET    /v1/changes/:id                    change status + why-chain
-POST   /v1/changes/:id/push               validate + accept a push
-GET    /v1/repos/:id/leases               active leases
-GET    /v1/repos/:id/conflicts            detected/queued conflicts
+GET    /v1/tasks/:id                       task + its declared changes
+POST   /v1/changes                         declare intent → atomic lease request
+GET    /v1/changes                         list changes (filter by repo/status)
+GET    /v1/changes/:id                      change status + canonical scope
+POST   /v1/changes/:id/push                validate the diff vs the lease → validated | conflicted
+POST   /v1/changes/:id/token               mint the scoped write token (leased changes only)
+POST   /v1/changes/:id/release             hand the lease back
+POST   /v1/changes/check-overlap           pure scope-overlap predicate
+GET    /v1/repos /  POST                    list / create Artifacts repos
+POST   /v1/repos/:name/fork                 per-agent working copy
+POST   /v1/repos/:name/tokens               scoped, expiring token
+GET    /v1/agents /  POST                   fleet identity registry
+GET    /v1/leases /events                   live lease feed (WS/SSE)
+```
+
+Planned (the review + merge layer):
+```
 POST   /v1/changes/:id/review              submit a review signal
 POST   /v1/changes/:id/promote             request promotion
-GET    /v1/fleet                          live fleet snapshot
-GET    /v1/why/:changeId                  fetch why-chain
+GET    /v1/repos/:id/conflicts             detected/queued conflicts
+GET    /v1/why/:changeId                   fetch why-chain
 ```
 
 ### Artifacts binding (storage plane)
@@ -506,5 +656,6 @@ merge.completed               → promotion gate + why-chain
 
 ---
 
-*Genthub is the layer above Artifacts: coordination, context, review, and reintegration for
-the agentic era. See `ROADMAP.md` for the build order and `DEMO.md` for the challenge deliverable.*
+*Genthub is the Git platform for the agentic era: the layer above Artifacts where concurrent
+agent work is coordinated, reviewed, merged, and remembered. See `ROADMAP.md` for the build
+order and `DEMO.md` for the challenge deliverable.*

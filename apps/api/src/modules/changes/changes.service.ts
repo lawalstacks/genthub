@@ -1,9 +1,11 @@
 import type { Intent, Scope } from "@genthub/contracts";
-import { canonicalScope, scopesOverlap } from "@genthub/core";
+import { canonicalScope, partitionPathsByScope, scopesOverlap } from "@genthub/core";
 import { AppError } from "../../lib/errors";
 import { coordinatorFor } from "../coordinator/coordinator.client";
+import { reposRepository } from "../repos/repos.repository";
 import type { DeclareChangeInput } from "./changes.types";
 import { changesRepository } from "./changes.repository";
+import { requireOwnership, type Actor } from "../../lib/actor";
 
 /**
  * Changes service — the coupling of the D1 registry with the per-repo
@@ -14,7 +16,7 @@ export function changesService(env: Env) {
   const repo = changesRepository(env);
 
   return {
-    async declare(input: DeclareChangeInput) {
+    async declare(input: DeclareChangeInput, createdBy?: string) {
       const [task] = await repo.findTask(input.taskId);
       if (!task) throw AppError.notFound("task not found");
 
@@ -31,6 +33,7 @@ export function changesService(env: Env) {
         intent: input.intent,
         scope: JSON.stringify(canonical),
         status: "declared",
+        createdBy: createdBy ?? null,
         createdAt: now,
       });
 
@@ -78,9 +81,113 @@ export function changesService(env: Env) {
       return { change: { ...change, scope: JSON.parse(change.scope) as Scope } };
     },
 
-    async release(id: string) {
+    /**
+     * Record a pushed head commit and validate the actual diff against the
+     * lease. This is G3 — predict, then verify: the agent declared a scope up
+     * front, and here we check what it really touched.
+     *
+     * `changedPaths` may be supplied by the harness (which knows the diff from
+     * git); otherwise we compute it from Artifacts by walking the commit
+     * against its first parent. Out-of-scope paths mark the change
+     * `conflicted`; an unverifiable (symbol-only) scope is recorded as
+     * `pushed` rather than silently validated.
+     */
+    async push(
+      id: string,
+      input: { headCommit: string; changedPaths?: string[] },
+      actor?: Actor,
+    ) {
       const [change] = await repo.findById(id);
       if (!change) throw AppError.notFound("not found");
+      requireOwnership(actor, change.createdBy);
+
+      const scope = canonicalScope(JSON.parse(change.scope) as Scope);
+
+      let source: "declared" | "artifacts" = "declared";
+      let changedPaths = input.changedPaths;
+      if (!changedPaths) {
+        source = "artifacts";
+        changedPaths = await reposRepository(env).changedPaths(
+          change.repoName,
+          input.headCommit,
+        );
+      }
+
+      const { inScope, outOfScope, verifiable } = partitionPathsByScope(
+        changedPaths,
+        scope,
+      );
+      const status =
+        outOfScope.length > 0 ? "conflicted" : verifiable ? "validated" : "pushed";
+
+      await repo.setHead(id, input.headCommit, status);
+
+      return {
+        change: {
+          id,
+          status,
+          headCommit: input.headCommit,
+          scope,
+        },
+        validation: {
+          verified: verifiable,
+          source,
+          changedPaths,
+          inScope,
+          outOfScope,
+        },
+      };
+    },
+
+    /**
+     * Mint the Artifacts **write** token for a leased change.
+     *
+     * This is where coordination becomes authority: a write key is issued
+     * *only* while the change holds a live lease, and its TTL is clamped so the
+     * token can never outlive the lease. No lease → no key.
+     */
+    async mintLeaseToken(id: string, actor?: Actor) {
+      const [change] = await repo.findById(id);
+      if (!change) throw AppError.notFound("not found");
+      requireOwnership(actor, change.createdBy);
+
+      if (change.status !== "leased") {
+        throw AppError.conflict(
+          "change has no active lease to mint a token for",
+          "not_leased",
+        );
+      }
+
+      const lease = await coordinatorFor(env, change.repoName).leaseFor(id);
+      if (!lease) {
+        throw AppError.conflict("lease expired or not held", "not_leased");
+      }
+
+      const ttlSeconds = Math.max(
+        60,
+        Math.min(86_400, Math.ceil((lease.expiresAt - Date.now()) / 1000)),
+      );
+      const minted = await reposRepository(env).mintToken(
+        change.repoName,
+        "write",
+        ttlSeconds,
+      );
+
+      return {
+        changeId: id,
+        repo: change.repoName,
+        scope: "write" as const,
+        ttlSeconds,
+        token: minted.token,
+        expiresAt: minted.expiresAt,
+        leaseExpiresAt: lease.expiresAt,
+      };
+    },
+
+    async release(id: string, actor?: Actor) {
+      const [change] = await repo.findById(id);
+      if (!change) throw AppError.notFound("not found");
+      requireOwnership(actor, change.createdBy);
       const released = await coordinatorFor(env, change.repoName).release(id);
       if (released) await repo.setStatus(id, "abandoned");
       return { changeId: id, released };

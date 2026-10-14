@@ -20,11 +20,15 @@ import { SectionCard } from "../../components/ui/SectionCard";
 import { AsyncBoundary } from "../../components/ui/AsyncBoundary";
 import { TablePagination } from "../../components/ui/TablePagination";
 import { StatusBadge } from "../../components/ui/StatusBadge";
+import { SkeletonTable } from "../../components/ui/Skeleton";
 
 const STATUS_OPTIONS = [
   { label: "All statuses", value: "all" },
   { label: "Declared", value: "declared" },
   { label: "Leased", value: "leased" },
+  { label: "Pushed", value: "pushed" },
+  { label: "Validated", value: "validated" },
+  { label: "Conflicted", value: "conflicted" },
   { label: "Merged", value: "merged" },
   { label: "Abandoned", value: "abandoned" },
 ];
@@ -70,6 +74,7 @@ export function ChangesPage() {
           emptyTitle="No changes"
           emptyDescription="When agents declare changes against this repository they will show up here."
           onRetry={() => changes.refetch()}
+          skeleton={<SkeletonTable rows={6} cols={6} />}
         >
           <Table>
             <Table.Header>

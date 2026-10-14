@@ -1,5 +1,5 @@
 import { createRoute } from "@hono/zod-openapi";
-import { requireAdmin } from "../../lib/auth";
+import { requireActor, createdByOf } from "../../lib/actor";
 import { ErrorSchema, createRouter } from "../../lib/openapi";
 import { tasksService } from "./tasks.service";
 import {
@@ -35,7 +35,9 @@ const createTaskRoute = createRoute({
   path: "/",
   tags: ["tasks"],
   summary: "Create a task",
-  middleware: [requireAdmin],
+  description:
+    "Open playground: any signed-in user can create tasks. The actor's identity is stamped as the creator. A legacy admin token still works as a break-glass fallback for automation.",
+  middleware: [requireActor],
   request: { body: { content: { "application/json": { schema: CreateTaskBody } } } },
   responses: {
     201: { description: "Created", content: { "application/json": { schema: CreatedTaskSchema } } },
@@ -46,7 +48,8 @@ const createTaskRoute = createRoute({
 
 tasksRouter.openapi(createTaskRoute, async (c) => {
   const body = c.req.valid("json");
-  const task = await tasksService(c.env).create(body);
+  const actor = c.get("actor");
+  const task = await tasksService(c.env).create(body, createdByOf(actor));
   return c.json({ task }, 201);
 });
 

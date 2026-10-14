@@ -2,11 +2,13 @@ import { OpenAPIHono } from "@hono/zod-openapi";
 import { apiReference } from "@scalar/hono-api-reference";
 import { VERSION } from "@genthub/core";
 import { AppError } from "./lib/errors";
+import type { AppBindings } from "./lib/openapi";
 import { reposRouter } from "./modules/repos/repos.route";
 import { tasksRouter } from "./modules/tasks/tasks.route";
 import { changesRouter } from "./modules/changes/changes.route";
 import { leasesRouter } from "./modules/leases/leases.route";
 import { agentsRouter } from "./modules/agents/agents.route";
+import { authRouter } from "./modules/auth/auth.route";
 
 // Durable Object class must be exported from the Worker entry for Wrangler to
 // bind it. One RepoCoordinator instance per repository.
@@ -19,7 +21,7 @@ export { RepoCoordinator } from "./modules/coordinator/coordinator";
  * Every module exposes an OpenAPIHono router, so mounting it here also publishes
  * its routes to the OpenAPI document rendered by Scalar at GET /v1/reference.
  */
-const app = new OpenAPIHono<{ Bindings: Env }>().basePath("/v1");
+const app = new OpenAPIHono<AppBindings>().basePath("/v1");
 
 app.get("/health", (c) =>
   c.json({ ok: true, service: "genthub", version: VERSION, time: Date.now() }),
@@ -30,6 +32,7 @@ app.route("/tasks", tasksRouter);
 app.route("/changes", changesRouter);
 app.route("/leases", leasesRouter);
 app.route("/agents", agentsRouter);
+app.route("/", authRouter); // /v1/session + /v1/auth/*
 
 // OpenAPI document + Scalar API reference (the live "preview" of the API).
 app.doc("/openapi.json", {
@@ -53,7 +56,7 @@ app.get(
 app.notFound((c) => c.json({ error: "not_found" }, 404));
 app.onError((err, c) => {
   if (err instanceof AppError) {
-    return c.json({ error: err.message }, err.status as 400);
+    return c.json({ error: err.message, code: err.code }, err.status as 400);
   }
   console.error("unhandled error", err);
   return c.json({ error: "internal_error" }, 500);

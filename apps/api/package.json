@@ -6,7 +6,7 @@
   "description": "Genthub API worker — Artifacts repo lifecycle + coordination control plane.",
   "scripts": {
     "dev": "wrangler dev",
-    "deploy": "wrangler deploy",
+    "deploy": "wrangler deploy --var ENVIRONMENT:production",
     "typecheck": "tsc --noEmit",
     "types": "wrangler types",
     "db:generate": "drizzle-kit generate",

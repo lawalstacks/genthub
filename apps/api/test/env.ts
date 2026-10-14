@@ -20,6 +20,9 @@ export function testEnv(): Env {
     COORDINATOR: runtime.COORDINATOR,
     ADMIN_TOKEN: runtime.ADMIN_TOKEN,
     ENVIRONMENT: runtime.ENVIRONMENT,
+    SESSION_SECRET:
+      (runtime as unknown as { SESSION_SECRET?: string }).SESSION_SECRET ?? "test-session-secret",
+    EMAIL_FROM: (runtime as unknown as { EMAIL_FROM?: string }).EMAIL_FROM,
   };
 }
 

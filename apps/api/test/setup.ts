@@ -15,12 +15,14 @@ import { beforeAll } from "vitest";
 import { env } from "cloudflare:workers";
 import journal from "../migrations/meta/_journal.json";
 import sql0000 from "../migrations/0000_odd_chameleon.sql?raw";
+import sql0001 from "../migrations/0001_sleepy_zodiak.sql?raw";
 
 // IMPORTANT: every journal entry must have its SQL imported above and be listed
 // here, keyed by the journal tag. Kept explicit (not a disk glob) so a new
 // migration is a conscious, reviewable change.
 const SQL_BY_TAG: Record<string, string> = {
   "0000_odd_chameleon": sql0000,
+  "0001_sleepy_zodiak": sql0001,
 };
 
 const DRIZZLE_MIGRATIONS_DDL = `

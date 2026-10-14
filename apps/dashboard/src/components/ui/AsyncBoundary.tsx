@@ -12,6 +12,8 @@ interface AsyncBoundaryProps {
   emptyDescription?: string;
   emptyIcon?: ReactNode;
   onRetry?: () => void;
+  /** Layout-shaped placeholder shown instead of a centered spinner while loading. */
+  skeleton?: ReactNode;
   children: ReactNode;
 }
 
@@ -31,9 +33,11 @@ export function AsyncBoundary({
   emptyDescription,
   emptyIcon,
   onRetry,
+  skeleton,
   children,
 }: AsyncBoundaryProps) {
   if (isLoading) {
+    if (skeleton) return <>{skeleton}</>;
     return (
       <div className="flex items-center justify-center py-16">
         <Loader size={28} />

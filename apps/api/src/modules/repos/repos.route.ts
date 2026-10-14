@@ -1,5 +1,5 @@
 import { createRoute, z } from "@hono/zod-openapi";
-import { requireAdmin } from "../../lib/auth";
+import { requireActor, createdByOf } from "../../lib/actor";
 import { ErrorSchema, createRouter } from "../../lib/openapi";
 import { reposService } from "./repos.service";
 import {
@@ -45,8 +45,9 @@ const createRoute_ = createRoute({
   path: "/",
   tags: ["repos"],
   summary: "Create a repository",
-  description: "Creates a repo in the bound Artifacts namespace and returns its remote + write token.",
-  middleware: [requireAdmin],
+  description:
+    "Open playground: any signed-in user can create a repo in the bound Artifacts namespace. Returns the remote + a write token, and stamps the actor as creator. A legacy admin token still works as a break-glass fallback.",
+  middleware: [requireActor],
   request: {
     body: { content: { "application/json": { schema: CreateRepoBody } } },
   },
@@ -62,7 +63,8 @@ const createRoute_ = createRoute({
 
 reposRouter.openapi(createRoute_, async (c) => {
   const body = c.req.valid("json");
-  const repo = await reposService(c.env).create(body);
+  const actor = c.get("actor");
+  const repo = await reposService(c.env).create(body, createdByOf(actor));
   return c.json(repo, 201);
 });
 
@@ -72,7 +74,7 @@ const forkRoute = createRoute({
   path: "/{name}/fork",
   tags: ["repos"],
   summary: "Fork a repository",
-  middleware: [requireAdmin],
+  middleware: [requireActor],
   request: {
     params: RepoNameParam,
     body: { content: { "application/json": { schema: ForkRepoBody } } },
@@ -90,7 +92,8 @@ const forkRoute = createRoute({
 reposRouter.openapi(forkRoute, async (c) => {
   const { name } = c.req.valid("param");
   const body = c.req.valid("json");
-  const repo = await reposService(c.env).fork(name, body);
+  const actor = c.get("actor");
+  const repo = await reposService(c.env).fork(name, body, createdByOf(actor));
   return c.json(repo, 201);
 });
 
@@ -100,7 +103,7 @@ const mintRoute = createRoute({
   path: "/{name}/tokens",
   tags: ["repos"],
   summary: "Mint a short-lived repo-scoped git token",
-  middleware: [requireAdmin],
+  middleware: [requireActor],
   request: {
     params: RepoNameParam,
     body: { content: { "application/json": { schema: MintTokenBody } } },
@@ -112,12 +115,14 @@ const mintRoute = createRoute({
     },
     400: { description: "Bad request", content: { "application/json": { schema: ErrorSchema } } },
     401: { description: "Unauthorized", content: { "application/json": { schema: ErrorSchema } } },
+    403: { description: "Forbidden — not the owner", content: { "application/json": { schema: ErrorSchema } } },
   },
 });
 
 reposRouter.openapi(mintRoute, async (c) => {
   const { name } = c.req.valid("param");
   const { scope, ttl } = c.req.valid("json");
-  const minted = await reposService(c.env).mintToken(name, scope, ttl);
+  const actor = c.get("actor");
+  const minted = await reposService(c.env).mintToken(name, scope, ttl, actor);
   return c.json({ repo: name, scope, ...minted }, 201);
 });

@@ -1,5 +1,5 @@
-import { useState } from "react";
 import { Meter, Table, Tabs, Text } from "@cloudflare/kumo";
+import { useSearchParams } from "react-router-dom";
 import { useRepo } from "../../lib/repo-context";
 import { useEvents, useLeases } from "../../lib/api/queries";
 import { countdown, relativeTime, scopeLabel, shortId } from "../../lib/format";
@@ -9,10 +9,17 @@ import { SectionCard } from "../../components/ui/SectionCard";
 import { AsyncBoundary } from "../../components/ui/AsyncBoundary";
 import { TablePagination } from "../../components/ui/TablePagination";
 import { EventBadge } from "../../components/ui/StatusBadge";
+import { SkeletonTable } from "../../components/ui/Skeleton";
 
 export function CoordinationPage() {
   const { repo } = useRepo();
-  const [tab, setTab] = useState("leases");
+  // Tabs live in the URL (?tab=leases|events) so "View all" links and sharing
+  // land on the right view — and the overview's links work without JS state.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const tab = searchParams.get("tab") === "events" ? "events" : "leases";
+  const setTab = (value: string) => {
+    setSearchParams(value === "leases" ? {} : { tab: value }, { replace: true });
+  };
   const leases = useLeases(repo);
   const events = useEvents(repo, 50);
 
@@ -59,6 +66,7 @@ export function CoordinationPage() {
             emptyTitle="No active leases"
             emptyDescription="Nothing is holding an exclusive scope right now."
             onRetry={() => leases.refetch()}
+            skeleton={<SkeletonTable rows={6} cols={4} />}
           >
             <Table>
               <Table.Header>
@@ -115,6 +123,7 @@ export function CoordinationPage() {
             emptyTitle="No events yet"
             emptyDescription="The coordinator has not made any decisions for this repository."
             onRetry={() => events.refetch()}
+            skeleton={<SkeletonTable rows={6} cols={5} />}
           >
             <Table>
               <Table.Header>

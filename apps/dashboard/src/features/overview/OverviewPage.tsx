@@ -15,6 +15,9 @@ import type { CoordinatorEvent } from "../../lib/api/types";
 import { PageHeader } from "../../components/ui/PageHeader";
 import { StatCard } from "../../components/ui/StatCard";
 import { SectionCard } from "../../components/ui/SectionCard";
+import { ViewAllLink } from "../../components/ui/ViewAllLink";
+import { SkeletonBlock, SkeletonStatCard, SkeletonTable } from "../../components/ui/Skeleton";
+import { routes } from "../../components/layout/nav";
 import { AsyncBoundary } from "../../components/ui/AsyncBoundary";
 import { EventBadge } from "../../components/ui/StatusBadge";
 import { EChart } from "../../components/charts/EChart";
@@ -53,6 +56,8 @@ export function OverviewPage() {
   const stats = leases.data?.stats ?? { active: 0, granted: 0, denied: 0, expired: 0 };
   const eventList = events.data?.events ?? [];
   const dark = resolved === "dark";
+  // First paint renders skeletons shaped like the real layout (stat grid + panels).
+  const loading = leases.isLoading && leases.data === undefined;
 
   const ink = {
     axis: dark ? "#2b2b2b" : "#e6e6e6",
@@ -136,46 +141,63 @@ export function OverviewPage() {
         }
       />
 
-      <Grid variant="4up" gap="base">
-        <StatCard
-          label="Active leases"
-          value={leases.data?.activeCount ?? "—"}
-          hint="Exclusive scope holds"
-          icon={<PulseIcon size={18} />}
-        />
-        <StatCard
-          label="Conflicts prevented"
-          value={leases.data?.conflicted ?? "—"}
-          hint="Overlapping work denied"
-          icon={<ShieldCheckIcon size={18} />}
-        />
-        <StatCard
-          label="Agents"
-          value={agents.data?.length ?? "—"}
-          hint="Registered actors"
-          icon={<UsersThreeIcon size={18} />}
-        />
-        <StatCard
-          label="Open changes"
-          value={changes.data?.length ?? "—"}
-          hint={`${tasks.data?.length ?? 0} task(s) tracked`}
-          icon={<GitPullRequestIcon size={18} />}
-        />
-      </Grid>
+      {loading ? (
+        <Grid variant="4up" gap="base">
+          <SkeletonStatCard />
+          <SkeletonStatCard />
+          <SkeletonStatCard />
+          <SkeletonStatCard />
+        </Grid>
+      ) : (
+        <Grid variant="4up" gap="base">
+          <StatCard
+            label="Active leases"
+            value={leases.data?.activeCount ?? "—"}
+            hint="Exclusive scope holds"
+            icon={<PulseIcon size={18} />}
+          />
+          <StatCard
+            label="Conflicts prevented"
+            value={leases.data?.conflicted ?? "—"}
+            hint="Overlapping work denied"
+            icon={<ShieldCheckIcon size={18} />}
+          />
+          <StatCard
+            label="Agents"
+            value={agents.data?.length ?? "—"}
+            hint="Registered actors"
+            icon={<UsersThreeIcon size={18} />}
+          />
+          <StatCard
+            label="Open changes"
+            value={changes.data?.length ?? "—"}
+            hint={`${tasks.data?.length ?? 0} task(s) tracked`}
+            icon={<GitPullRequestIcon size={18} />}
+          />
+        </Grid>
+      )}
 
       <div className="mt-6 grid gap-6 lg:grid-cols-2">
         <SectionCard
           title="Coordination decisions"
           description="Every lease outcome the coordinator has rendered."
         >
-          <EChart option={decisionOption} height={240} ariaLabel="Lease decision outcomes" />
+          {loading ? (
+            <SkeletonBlock className="h-56 w-full" />
+          ) : (
+            <EChart option={decisionOption} height={240} ariaLabel="Lease decision outcomes" />
+          )}
         </SectionCard>
 
         <SectionCard
           title="Event activity"
           description="Coordinator events per 5 seconds over the last minute."
         >
-          <EChart option={activityOption} height={240} ariaLabel="Events over the last minute" />
+          {loading ? (
+            <SkeletonBlock className="h-56 w-full" />
+          ) : (
+            <EChart option={activityOption} height={240} ariaLabel="Events over the last minute" />
+          )}
         </SectionCard>
       </div>
 
@@ -184,6 +206,7 @@ export function OverviewPage() {
           title="Recent coordination events"
           description="What the coordinator just decided."
           contentClassName="p-0"
+          actions={<ViewAllLink to={routes.coordination} label="View all" />}
         >
           <AsyncBoundary
             isLoading={events.isLoading}
@@ -193,6 +216,7 @@ export function OverviewPage() {
             emptyTitle="No events yet"
             emptyDescription="Lease activity for this repository will appear here."
             onRetry={() => events.refetch()}
+            skeleton={<SkeletonTable rows={6} cols={3} />}
           >
             <Table>
               <Table.Header>
@@ -227,6 +251,7 @@ export function OverviewPage() {
           title="Active leases"
           description="Scopes currently held exclusively."
           contentClassName="p-0"
+          actions={<ViewAllLink to={routes.coordination} label="View all" />}
         >
           <AsyncBoundary
             isLoading={leases.isLoading}
@@ -236,6 +261,7 @@ export function OverviewPage() {
             emptyTitle="No active leases"
             emptyDescription="Agents will appear here as they claim scopes."
             onRetry={() => leases.refetch()}
+            skeleton={<SkeletonTable rows={6} cols={3} />}
           >
             <Table>
               <Table.Header>
