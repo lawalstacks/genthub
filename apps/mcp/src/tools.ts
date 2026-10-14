@@ -329,6 +329,58 @@ export function registerTools(server: McpServer, api: ApiClient): void {
     },
   );
 
+  // ── Review (Phase 3 — second-party approval) ─────────────────────────────
+  server.registerTool(
+    "genthub_request_review",
+    {
+      description:
+        "Request a second-party review of your change. A tier-1 change needs an approval from a DIFFERENT identity before it can be promoted; self-review is rejected server-side.",
+      inputSchema: {
+        changeId: z.string(),
+        requestedFrom: z
+          .string()
+          .optional()
+          .describe("Reviewer identity to assign; omit to open the request to any reviewer"),
+      },
+    },
+    ({ changeId, requestedFrom }) => {
+      const miss = requireToken(api);
+      if (miss) return miss;
+      return guard(() =>
+        api.request("POST", `/v1/reviews/${id(changeId)}/request`, { requestedFrom }),
+      );
+    },
+  );
+
+  server.registerTool(
+    "genthub_respond_review",
+    {
+      description:
+        "Approve or reject a pending review request. The change's author can never respond to their own change (self_review → 403); a rejection blocks promote.",
+      inputSchema: {
+        requestId: z.string(),
+        verdict: z.enum(["approved", "rejected"]),
+        reason: z.string().optional(),
+      },
+    },
+    ({ requestId, verdict, reason }) => {
+      const miss = requireToken(api);
+      if (miss) return miss;
+      return guard(() =>
+        api.request("POST", `/v1/reviews/${id(requestId)}/respond`, { verdict, reason }),
+      );
+    },
+  );
+
+  server.registerTool(
+    "genthub_list_reviews",
+    {
+      description: "List a change's second-party review requests and their verdicts.",
+      inputSchema: { changeId: z.string() },
+    },
+    ({ changeId }) => guard(() => api.request("GET", `/v1/reviews/change/${id(changeId)}`)),
+  );
+
   // ── Observe ───────────────────────────────────────────────────────────────
   server.registerTool(
     "genthub_list_leases",

@@ -8,6 +8,7 @@ import { runsRepository } from "../runs/runs.repository";
 import type { DeclareChangeInput } from "./changes.types";
 import { changesRepository } from "./changes.repository";
 import { requireOwnership, createdByOf, type Actor } from "../../lib/actor";
+import { reviewsService } from "../reviews/reviews.service";
 import { scopeWithinLane } from "../../lib/scope-lane";
 
 export type ReviewVerdict = "pass" | "fail" | "review";
@@ -335,6 +336,20 @@ export function changesService(env: Env) {
         );
       }
 
+      // Tier ladder (Phase 3): tier-2+ platform runners self-promote after the
+      // deterministic tier-0 review; a tier-1 proposer additionally needs a
+      // second-party approval recorded in review_requests — the conjunctive
+      // gate. No approval ⇒ no merge, and self-review can never produce one.
+      if (actor?.kind === "agent" && actor.agent.trustTier < 2) {
+        const approved = await reviewsService(env).hasApproval(id);
+        if (!approved) {
+          throw AppError.conflict(
+            "change needs a second-party approval before it can be promoted",
+            "needs_approval",
+          );
+        }
+      }
+
       const mergeCommit = input.mergeCommit ?? change.headCommit ?? null;
       await repo.setMerged(id, mergeCommit, Date.now());
       await coordinatorFor(env, change.repoName).release(id);
@@ -413,7 +428,12 @@ export function changesService(env: Env) {
           const parents = landed?.parents ?? [];
           if (parents.length) {
             const byParent = (await repo.findByHeads(repoName, parents))[0];
-            if (byParent) {
+            // Only a not-yet-merged change can claim a commit that sits on top
+            // of its recorded work: that is the promote race (the merge push
+            // landed, the promote call hasn't recorded it yet). Once merged,
+            // any later commit stacking on the merge is new work — attributing
+            // it here would retroactively re-review and flip a closed change.
+            if (byParent && byParent.status !== "merged") {
               change = byParent;
               matchedBy = "parent";
             }

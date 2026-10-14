@@ -358,3 +358,17 @@ export interface ModelSettingsInput {
   providerLabel?: string;
   aiModel?: string;
 }
+
+/** A second-party review request on a change (Phase 3). */
+export interface ReviewRequest {
+  id: string;
+  changeId: string;
+  repoName: string;
+  requestedBy: string;
+  requestedFrom: string | null;
+  status: "pending" | "approved" | "rejected";
+  respondedBy: string | null;
+  reason: string | null;
+  createdAt: number;
+  respondedAt: number | null;
+}

@@ -17,6 +17,7 @@ import type {
   RepoInfo,
   RepoSummary,
   RepoTree,
+  ReviewRequest,
   Run,
   Task,
 } from "./types";
@@ -28,6 +29,8 @@ export const queryKeys = {
   tasks: ["tasks"] as const,
   agents: ["agents"] as const,
   changes: (repo?: string, status?: string) => ["changes", repo ?? "*", status ?? "*"] as const,
+  /** A change's second-party review requests (Phase 3). */
+  reviews: (changeId: string) => ["reviews", changeId] as const,
   leases: (repo: string) => ["leases", repo] as const,
   events: (repo: string, limit = 50) => ["events", repo, limit] as const,
   /** Prefix for the events cache regardless of limit — used for invalidation. */
@@ -126,6 +129,20 @@ export function useChanges(repo?: string, status?: string) {
         (r) => r.changes,
       ),
     refetchInterval: intervalMs,
+  });
+}
+
+/** A change's second-party review requests (Phase 3), polled live. */
+export function useChangeReviews(changeId: string, enabled = true) {
+  const { intervalMs } = useLive();
+  return useQuery({
+    queryKey: queryKeys.reviews(changeId),
+    queryFn: () =>
+      apiFetch<{ reviews: ReviewRequest[] }>(`/reviews/change/${changeId}`).then(
+        (r) => r.reviews,
+      ),
+    refetchInterval: intervalMs,
+    enabled,
   });
 }
 

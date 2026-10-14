@@ -191,8 +191,9 @@ describe("agent credentials — trust gate on promote", () => {
     });
   });
 
-  it("lets a trusted agent promote its own validated change", async () => {
-    const trusted = await registerAgent({ id: "cap-tier1", name: "trusted", trustTier: 1 });
+  it("lets a trusted (tier-2) agent promote its own validated change", async () => {
+    // Tier-2 = platform-runner tier: self-promotes after tier-0 review alone.
+    const trusted = await registerAgent({ id: "cap-tier2", name: "trusted", trustTier: 2 });
     const changeId = await validatedChangeAs(trusted, "cap-promote-1");
 
     const res = await request(`/v1/changes/${changeId}/promote`, {
@@ -202,6 +203,24 @@ describe("agent credentials — trust gate on promote", () => {
     });
     expect(res.status).toBe(200);
     expect(((await res.json()) as { change: { status: string } }).change.status).toBe("merged");
+  });
+
+  it("requires a second-party approval for a tier-1 agent's promote", async () => {
+    // Tier-1 may promote ONLY with an approved review from a different
+    // identity (conjunctive gate, Phase 3). Full approval flow lives in
+    // reviews.test.ts; here we pin the blocked half.
+    const proposer = await registerAgent({ id: "cap-tier1", name: "p1", trustTier: 1 });
+    const changeId = await validatedChangeAs(proposer, "cap-promote-1b");
+
+    const res = await request(`/v1/changes/${changeId}/promote`, {
+      method: "POST",
+      headers: agentHeaders(proposer.token),
+      body: JSON.stringify({ mergeCommit: "9".repeat(40), ref: "main" }),
+    });
+    expect(res.status).toBe(409);
+    expect((await res.json()) as { code: string }).toMatchObject({
+      code: "needs_approval",
+    });
   });
 
   it("still lets an admin promote regardless of tier", async () => {

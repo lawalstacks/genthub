@@ -12,6 +12,7 @@ import type {
   ModelSettingsInput,
   PromoteResult,
   PushResult,
+  ReviewRequest,
   Run,
   Scope,
   Task,
@@ -232,5 +233,40 @@ export function useSaveModelSettings() {
         body: JSON.stringify(input),
       }),
     onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.modelSettings }),
+  });
+}
+
+/** Request a second-party review of a change (Phase 3). */
+export function useRequestReview() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: { changeId: string; requestedFrom?: string }) =>
+      apiFetch<ReviewRequest>(`/reviews/${input.changeId}/request`, {
+        method: "POST",
+        body: JSON.stringify({ requestedFrom: input.requestedFrom || undefined }),
+      }),
+    onSuccess: (_r, input) => {
+      qc.invalidateQueries({ queryKey: queryKeys.reviews(input.changeId) });
+    },
+  });
+}
+
+/** Approve or reject a pending review request (Phase 3). */
+export function useRespondReview() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: {
+      requestId: string;
+      changeId: string;
+      verdict: "approved" | "rejected";
+      reason?: string;
+    }) =>
+      apiFetch<ReviewRequest>(`/reviews/${input.requestId}/respond`, {
+        method: "POST",
+        body: JSON.stringify({ verdict: input.verdict, reason: input.reason || undefined }),
+      }),
+    onSuccess: (_r, input) => {
+      qc.invalidateQueries({ queryKey: queryKeys.reviews(input.changeId) });
+    },
   });
 }

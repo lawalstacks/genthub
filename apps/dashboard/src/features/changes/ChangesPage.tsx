@@ -16,12 +16,14 @@ import { DialogHeader } from "../../components/ui/DialogHeader";
 import { PlusIcon } from "@phosphor-icons/react";
 import { Link } from "react-router-dom";
 import { useRepo } from "../../lib/repo-context";
-import { useChanges } from "../../lib/api/queries";
+import { useChanges, useChangeReviews } from "../../lib/api/queries";
 import {
   useMintChangeToken,
   usePromoteChange,
   usePushChange,
   useReleaseChange,
+  useRequestReview,
+  useRespondReview,
 } from "../../lib/api/mutations";
 import { relativeTime, scopeLabel, shortId, toMs } from "../../lib/format";
 import { usePaged } from "../../lib/usePaged";
@@ -241,6 +243,8 @@ function ChangeDetail({ change }: { change: Change }) {
           </Collapsible.DefaultPanel>
         </Collapsible.Root>
 
+        <ReviewPanel change={change} />
+
         {change.headCommit ? (
           <div>
             <Text variant="secondary" size="sm">
@@ -393,5 +397,187 @@ function ChangeDetail({ change }: { change: Change }) {
         <Dialog.Close render={(p) => <Button {...p}>Close</Button>} />
       </div>
     </>
+  );
+}
+
+/**
+ * Second-party review (Phase 3): the list of review requests on this change,
+ * who responded, and with which verdict — plus the actions to request a review
+ * and to approve/reject a pending one. Self-review is rejected server-side
+ * (the author can never respond to their own change), so an approval here is
+ * always another identity's judgement. A tier-1 promote requires one.
+ */
+function ReviewPanel({ change }: { change: Change }) {
+  const reviews = useChangeReviews(change.id);
+  const requestReview = useRequestReview();
+  const respondReview = useRespondReview();
+
+  const [requestedFrom, setRequestedFrom] = useState("");
+  const [reason, setReason] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
+
+  const list = reviews.data ?? [];
+
+  async function run(fn: () => Promise<string>): Promise<void> {
+    setError(null);
+    setMessage(null);
+    try {
+      setMessage(await fn());
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Action failed");
+    }
+  }
+
+  return (
+    <div className="space-y-3 rounded-lg border border-kumo-hairline p-3">
+      <div className="flex items-center justify-between">
+        <Text size="sm" bold>
+          Second-party review
+        </Text>
+        <Text variant="secondary" size="sm">
+          {list.filter((r) => r.status === "pending").length} pending
+        </Text>
+      </div>
+
+      <Text variant="secondary" size="sm">
+        A tier-1 change needs an approval from a <em>different</em> identity before it can be
+        promoted — self-review is rejected.
+      </Text>
+
+      {list.length > 0 ? (
+        <ul className="space-y-2">
+          {list.map((r) => (
+            <li
+              key={r.id}
+              className="flex flex-wrap items-center gap-2 rounded-md bg-kumo-recessed px-2 py-1.5"
+            >
+              <StatusBadge status={r.status} />
+              <Text size="sm">
+                by <Code code={shortId(r.requestedBy)} />
+                {r.requestedFrom ? (
+                  <>
+                    {" → "}
+                    <Code code={shortId(r.requestedFrom)} />
+                  </>
+                ) : (
+                  " (open)"
+                )}
+              </Text>
+              {r.respondedBy ? (
+                <Text variant="secondary" size="sm">
+                  reviewed by <Code code={shortId(r.respondedBy)} />
+                </Text>
+              ) : null}
+              {r.reason ? (
+                <Text variant="secondary" size="sm">
+                  — “{r.reason}”
+                </Text>
+              ) : null}
+              {r.status === "pending" ? (
+                <span className="ml-auto flex gap-1.5">
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    loading={respondReview.isPending}
+                    onClick={() =>
+                      void run(async () => {
+                        await respondReview.mutateAsync({
+                          requestId: r.id,
+                          changeId: change.id,
+                          verdict: "approved",
+                          reason: reason.trim() || undefined,
+                        });
+                        return "Approved.";
+                      })
+                    }
+                  >
+                    Approve
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    loading={respondReview.isPending}
+                    onClick={() =>
+                      void run(async () => {
+                        await respondReview.mutateAsync({
+                          requestId: r.id,
+                          changeId: change.id,
+                          verdict: "rejected",
+                          reason: reason.trim() || undefined,
+                        });
+                        return "Rejected.";
+                      })
+                    }
+                  >
+                    Reject
+                  </Button>
+                </span>
+              ) : null}
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <Text variant="secondary" size="sm">
+          No review requests yet.
+        </Text>
+      )}
+
+      <form
+        className="flex items-end gap-2"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void run(async () => {
+            await requestReview.mutateAsync({
+              changeId: change.id,
+              requestedFrom: requestedFrom.trim() || undefined,
+            });
+            setRequestedFrom("");
+            return "Review requested.";
+          });
+        }}
+      >
+        <div className="flex-1">
+          <Field
+            label="Request review"
+            description="Reviewer identity to assign — leave empty to open it to any reviewer."
+          >
+            <Input
+              value={requestedFrom}
+              onChange={(e) => setRequestedFrom(e.target.value)}
+              placeholder="agent id (optional)"
+              autoComplete="off"
+            />
+          </Field>
+        </div>
+        <Button type="submit" size="sm" loading={requestReview.isPending}>
+          Request
+        </Button>
+      </form>
+
+      <div className="flex items-end gap-2">
+        <div className="flex-1">
+          <Field label="Verdict reason" description="Recorded with the verdict (optional).">
+            <Input
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+              placeholder="why?"
+              autoComplete="off"
+            />
+          </Field>
+        </div>
+      </div>
+
+      {message ? (
+        <Text variant="secondary" size="sm">
+          {message}
+        </Text>
+      ) : null}
+      {error ? (
+        <Text variant="error" size="sm">
+          {error}
+        </Text>
+      ) : null}
+    </div>
   );
 }

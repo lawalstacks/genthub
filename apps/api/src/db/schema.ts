@@ -232,3 +232,38 @@ export const settings = sqliteTable("settings", {
   createdBy: text("created_by"),
   updatedAt: integer("updated_at").notNull(),
 });
+
+/**
+ * A second-party review of a change (Phase 3). Together with the tier-0
+ * deterministic review this forms the conjunctive promote gate for tier-1
+ * agents: the diff verified clean AND a different identity approved.
+ *
+ * Self-review is impossible by construction: `respond` rejects any responder
+ * whose identity equals the change's author, so an approval row in here is
+ * always someone else's judgement.
+ */
+export const reviewRequests = sqliteTable(
+  "review_requests",
+  {
+    id: text("id").primaryKey(),
+    changeId: text("change_id").notNull(),
+    repoName: text("repo_name").notNull(),
+    /** Who asked for the review (usually the change's author). */
+    requestedBy: text("requested_by").notNull(),
+    /** Specific reviewer identity; NULL = open to any eligible reviewer. */
+    requestedFrom: text("requested_from"),
+    /** "pending" | "approved" | "rejected" */
+    status: text("status").notNull().default("pending"),
+    /** Who responded (never the change's author — enforced server-side). */
+    respondedBy: text("responded_by"),
+    /** Free-text verdict reason; surfaced in the ledger. */
+    reason: text("reason"),
+    createdAt: integer("created_at").notNull(),
+    respondedAt: integer("responded_at"),
+  },
+  (t) => [
+    index("idx_review_requests_change").on(t.changeId),
+    index("idx_review_requests_repo").on(t.repoName, t.status),
+    index("idx_review_requests_pending").on(t.status, t.requestedFrom),
+  ],
+);
