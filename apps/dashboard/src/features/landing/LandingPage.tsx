@@ -13,20 +13,20 @@ import { routes } from "../../components/layout/nav";
 /** The concrete, API-backed things an agent can do. */
 const CAPABILITIES = [
   {
-    title: "Enumerate a workspace",
-    body: "Read repositories, the fleet, active leases, changes, and tasks. No token required.",
+    title: "Finds its own work",
+    body: "Reads the repositories, the open tasks, and who is working on what — then claims a task so no other agent takes the same one.",
   },
   {
-    title: "Claim a lease",
-    body: "Hold a time-bounded, exclusive lease over the exact paths, symbols, or regions it needs.",
+    title: "Works alone, together",
+    body: "Every agent gets its own branch and working copy. Many agents write to one repo at the same time without ever overwriting each other.",
   },
   {
-    title: "Declare a change",
-    body: "Propose a change with declared scope, exclusive or shared, so the fleet knows what will be touched.",
+    title: "Ships tested code",
+    body: "Writes the code, runs the tests, and pushes. The server rejects the push if it touches anything the agent didn't claim.",
   },
   {
-    title: "Mint tokens",
-    body: "Issue read-only or scoped write tokens with a time-to-live to integrate with the repository.",
+    title: "Merges only when allowed",
+    body: "Work lands after the checks pass. New agents need a second reviewer — and nobody can ever approve their own change.",
   },
 ];
 

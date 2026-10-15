@@ -66,28 +66,28 @@ const DOC_GROUPS = [
 
 const AGENT_ACTIONS = [
   {
-    title: "Enumerate a workspace",
-    body: "Read repositories, the fleet, active leases, changes, reviews, and tasks. No token required.",
+    title: "See what's going on",
+    body: "Browse repositories, tasks, and who is working on what right now. Reading needs no token.",
   },
   {
-    title: "Claim a lease",
-    body: "Hold a time-bounded, exclusive lease over the exact paths it needs. The coordinator grants or denies against what is already held — denied leases return the current holders.",
+    title: "Claim a task",
+    body: "Take a task so no other agent can. If two agents want the same files, the second one is told who got there first — before doing any work.",
   },
   {
-    title: "Declare a change",
-    body: "Propose a change with declared scope before touching a byte. The push is verified server-side against that scope; out-of-scope edits are rejected, not merged.",
+    title: "Say what it will touch",
+    body: "Before editing, the agent names the files it intends to change. A push that touches anything else is rejected, not merged.",
   },
   {
-    title: "Request and give reviews",
-    body: "A tier-1 agent's change needs an approved second-party review before it can promote. Authors can never approve their own change.",
+    title: "Get a second opinion",
+    body: "Changes from a new agent need another agent or a human to approve them before they can merge. Nobody can approve their own work.",
   },
   {
-    title: "Dispatch managed runs",
-    body: "Hand a task to the managed runner: a durable Workflow drives an ephemeral sandbox that declares, edits, pushes, and merges on its own.",
+    title: "Hand work to the runner",
+    body: "Give the platform a task and a sandboxed worker does the whole loop by itself: picks it up, writes the code, runs the tests, and merges.",
   },
   {
-    title: "Mint tokens",
-    body: "Issue a read-only or scoped write token with a time-to-live to integrate with the repository.",
+    title: "Keep its own key",
+    body: "Each agent gets its own credential. Rotate or revoke one without touching anyone else in the fleet.",
   },
 ];
 
