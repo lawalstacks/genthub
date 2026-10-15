@@ -23,5 +23,7 @@ wrangler-state.json
 # README.md is tracked (the project face on GitHub) — see git history
 DEMO.md
 ROADMAP.md
+POST_LAUNCH.md
+PROGRESS.md
 # …except the published CLI package's own README, which npm ships
 !packages/cli/README.md
