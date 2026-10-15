@@ -228,7 +228,31 @@ cothinkRouter.openapi(cothinkRoute, async (c) => {
     );
   }
 
-  const { reply } = (await relay.res.json()) as { reply: string };
+  const { reply, status, error } = (await relay.res.json()) as {
+    reply: string;
+    status?: string;
+    error?: string;
+  };
+
+  // A turn only counts when it completed with real text. The Thinker reports
+  // the true status and error (a parked continuation, a failed model call, an
+  // empty completion) — the panel shows that reason verbatim instead of a
+  // placeholder, and a failed turn never titles or bumps recency.
+  const turnStatus = status ?? "completed";
+  if (turnStatus !== "completed") {
+    throw new AppError(
+      502,
+      error || `the Thinker turn ended with status "${turnStatus}"`,
+      "thinker_error",
+    );
+  }
+  if (!reply.trim()) {
+    throw new AppError(
+      502,
+      "the Thinker returned an empty message. Try sending that again.",
+      "thinker_error",
+    );
+  }
 
   // The turn actually landed: name an untitled thread from it and bump
   // recency (failed attempts never title — the transcript stays honest).

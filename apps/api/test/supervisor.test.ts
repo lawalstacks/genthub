@@ -260,6 +260,64 @@ describe("P2 — cothink chat lifecycle (mocked Thinker)", () => {
       });
     }
   });
+
+  it("shows the Thinker's real turn error and never titles from a failed turn", async () => {
+    const connect = await request("/v1/settings/supervisor", {
+      method: "PUT",
+      headers: adminHeaders(),
+      body: JSON.stringify({ thinkerUrl: "https://thinker.test", bridgeToken: "tok-mock" }),
+    });
+    expect(connect.status).toBe(200);
+
+    // The Thinker reports a failed turn with its true status + error.
+    vi.stubGlobal(
+      "fetch",
+      (async () => Response.json({ reply: "", status: "error", error: "the model call failed" })) as typeof fetch,
+    );
+
+    try {
+      const created = await request("/v1/cothink/sessions", {
+        method: "POST",
+        headers: adminHeaders(),
+        body: JSON.stringify({}),
+      });
+      const { id } = (await created.json()) as { id: string };
+
+      const post = await request("/v1/cothink", {
+        method: "POST",
+        headers: adminHeaders(),
+        body: JSON.stringify({ message: "Introduce yourself", sessionId: id }),
+      });
+      expect(post.status).toBe(502);
+      expect(((await post.json()) as { error?: string }).error).toContain("the model call failed");
+
+      // A completed turn with no text is refused honestly too — never a
+      // fabricated reply.
+      vi.stubGlobal(
+        "fetch",
+        (async () => Response.json({ reply: "", status: "completed" })) as typeof fetch,
+      );
+      const empty = await request("/v1/cothink", {
+        method: "POST",
+        headers: adminHeaders(),
+        body: JSON.stringify({ message: "Say hi", sessionId: id }),
+      });
+      expect(empty.status).toBe(502);
+      expect(((await empty.json()) as { error?: string }).error).toContain("empty message");
+
+      // Neither failed attempt titled the thread.
+      const list = await request("/v1/cothink/sessions", { headers: adminHeaders() });
+      const sessions = (await list.json()) as { sessions: { id: string; title: string }[] };
+      expect(sessions.sessions.find((s) => s.id === id)?.title).toBe("");
+    } finally {
+      vi.unstubAllGlobals();
+      await request("/v1/settings/supervisor", {
+        method: "PUT",
+        headers: adminHeaders(),
+        body: JSON.stringify({ thinkerUrl: "", bridgeToken: "" }),
+      });
+    }
+  });
 });
 
 /**
