@@ -196,6 +196,15 @@ export const PromoteResultSchema = z
   })
   .openapi("PromoteResult");
 
+export const AuthorizeMergeResultSchema = z
+  .object({
+    id: z.string(),
+    status: z.string(),
+    allowed: z.boolean(),
+    ref: z.string(),
+  })
+  .openapi("AuthorizeMergeResult");
+
 export const OverlapBody = z.object({ a: ScopeSchema, b: ScopeSchema }).openapi("OverlapInput");
 
 export const OverlapResultSchema = z.object({ overlap: z.boolean() }).openapi("OverlapResult");

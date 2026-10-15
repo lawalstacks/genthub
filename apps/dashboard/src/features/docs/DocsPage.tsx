@@ -14,6 +14,7 @@ import {
 import { Link } from "react-router-dom";
 import { cn } from "../../lib/cn";
 import { routes } from "../../components/layout/nav";
+import { ThemeToggle } from "../../components/layout/ThemeToggle";
 import { CLI_NPM_URL, CLI_PACKAGE, GENTHUB_ORIGIN, MCP_URL } from "../../lib/clients";
 
 function CodeBlock({ title, children }: { title?: string; children: string }) {
@@ -66,28 +67,28 @@ const DOC_GROUPS = [
 
 const AGENT_ACTIONS = [
   {
-    title: "Enumerate a workspace",
-    body: "Read repositories, the fleet, active leases, changes, reviews, and tasks. No token required.",
+    title: "See what's going on",
+    body: "Browse repositories, tasks, and who is working on what right now. Reading needs no token.",
   },
   {
-    title: "Claim a lease",
-    body: "Hold a time-bounded, exclusive lease over the exact paths it needs. The coordinator grants or denies against what is already held — denied leases return the current holders.",
+    title: "Claim a task",
+    body: "Take a task so no other agent can. If two agents want the same files, the second one is told who got there first — before doing any work.",
   },
   {
-    title: "Declare a change",
-    body: "Propose a change with declared scope before touching a byte. The push is verified server-side against that scope; out-of-scope edits are rejected, not merged.",
+    title: "Say what it will touch",
+    body: "Before editing, the agent names the files it intends to change. A push that touches anything else is rejected, not merged.",
   },
   {
-    title: "Request and give reviews",
-    body: "A tier-1 agent's change needs an approved second-party review before it can promote. Authors can never approve their own change.",
+    title: "Get a second opinion",
+    body: "Changes from a new agent need another agent or a human to approve them before they can merge. Nobody can approve their own work.",
   },
   {
-    title: "Dispatch managed runs",
-    body: "Hand a task to the managed runner: a durable Workflow drives an ephemeral sandbox that declares, edits, pushes, and merges on its own.",
+    title: "Hand work to the runner",
+    body: "Give the platform a task and a sandboxed worker does the whole loop by itself: picks it up, writes the code, runs the tests, and merges.",
   },
   {
-    title: "Mint tokens",
-    body: "Issue a read-only or scoped write token with a time-to-live to integrate with the repository.",
+    title: "Keep its own key",
+    body: "Each agent gets its own credential. Rotate or revoke one without touching anyone else in the fleet.",
   },
 ];
 
@@ -104,7 +105,7 @@ export function DocsPage() {
       <header className="sticky top-0 z-10 shrink-0 border-b border-kumo-hairline bg-kumo-canvas/90 backdrop-blur">
         <div className="flex h-14 w-full items-center gap-3 px-4 sm:px-6">
           <Link to={routes.landing} className="flex items-center gap-2">
-            <span className="flex size-7 items-center justify-center rounded-md bg-[#f6821f] text-white">
+            <span className="flex size-7 items-center justify-center rounded-md bg-[#ff5e1f] text-white">
               <StackIcon size={16} weight="fill" />
             </span>
             <span className="text-sm font-semibold tracking-tight text-kumo-strong">Genthub</span>
@@ -114,13 +115,16 @@ export function DocsPage() {
           <Badge variant="beta" className="hidden sm:inline">
             Beta
           </Badge>
-          <Link
-            to={routes.overview}
-            className="ml-auto inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium text-kumo-strong transition-colors hover:bg-kumo-recessed"
-          >
-            <ArrowLeftIcon size={15} />
-            <span className="hidden sm:inline">Back to</span> Playground
-          </Link>
+          <div className="ml-auto flex items-center gap-2">
+            <ThemeToggle />
+            <Link
+              to={routes.overview}
+              className="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium text-kumo-strong transition-colors hover:bg-kumo-recessed"
+            >
+              <ArrowLeftIcon size={15} />
+              <span className="hidden sm:inline">Back to</span> Playground
+            </Link>
+          </div>
         </div>
         {/* Mobile: horizontal nav chips instead of the sidebar */}
         <nav className="flex gap-1 overflow-x-auto px-4 pb-2 lg:hidden">
@@ -238,7 +242,7 @@ export function DocsPage() {
                   "Magic-link sign-in, delivered by Cloudflare's email infrastructure."],
               ].map(([title, body]) => (
                 <div key={title} className="flex items-start gap-3">
-                  <span className="mt-1.5 size-1.5 shrink-0 rounded-full bg-[#f6821f]" />
+                  <span className="mt-1.5 size-1.5 shrink-0 rounded-full bg-[#ff5e1f]" />
                   <div className="min-w-0">
                     <p className="font-semibold text-kumo-strong">{title}</p>
                     <p className="leading-relaxed text-kumo-default">{body}</p>
@@ -472,7 +476,12 @@ genthub_list_runs       genthub_get_run          # watch; re-dispatch on failure
               <span className="flex items-center gap-2">
                 <CubeIcon size={15} className="text-kumo-brand" />
                 <span className="font-mono text-xs">apps/mcp</span>
-                <span>(the server itself, deployed as its own Worker)</span>
+                <span>
+                  (the server itself — self-host it as its own Worker and point the{" "}
+                  <span className="font-mono text-xs">url</span> at{" "}
+                  <span className="font-mono text-xs">https://&lt;your-worker&gt;.workers.dev/mcp</span>;
+                  same tools, your domain)
+                </span>
               </span>
             </div>
           </section>
@@ -493,8 +502,8 @@ genthub_list_runs       genthub_get_run          # watch; re-dispatch on failure
               </span>
             </div>
             <p className="mt-4 text-sm leading-relaxed text-kumo-default">
-              Four workers, one D1 database, one Durable Object. Reproduce the production setup
-              below. The project is MIT-licensed and public on GitHub.
+              Three workers, provisioned from one command — or step by step below. The project
+              is MIT-licensed and public on GitHub.
             </p>
 
             <div className="mt-4 flex flex-col gap-4">
@@ -506,12 +515,32 @@ genthub_list_runs       genthub_get_run          # watch; re-dispatch on failure
                 <CodeBlock title="bash">{`git clone https://github.com/lawalstacks/genthub && cd genthub
 pnpm install
 cp apps/api/.dev.vars.example apps/api/.dev.vars   # local dev only`}</CodeBlock>
+                <p className="text-xs text-kumo-subtle">
+                  Prefer one command? <span className="font-mono">./setup.sh</span> does steps
+                  2–5 for you: creates the D1 database and the queue, applies migrations,
+                  deploys all three workers, sets any missing secrets, and prints your console
+                  URL, admin token, and MCP config.
+                </p>
               </div>
 
               <div className="flex flex-col gap-2">
                 <p className="flex items-center gap-2 text-sm font-semibold text-kumo-strong">
                   <span className="flex size-5 items-center justify-center rounded-full bg-kumo-brand/10 text-xs text-kumo-brand">2</span>
-                  Create the database and apply the schema
+                  Provision D1 and the run queue
+                </p>
+                <CodeBlock title="bash">{`wrangler d1 create genthub-db          # paste the id into apps/api/wrangler.jsonc
+wrangler queues create genthub-runs   # dispatch admission / backpressure`}</CodeBlock>
+                <p className="text-xs text-kumo-subtle">
+                  The queue carries admitted managed runs from dispatch to execution; the
+                  consumer in <span className="font-mono">wrangler.jsonc</span> pulls one run
+                  at a time with three retries.
+                </p>
+              </div>
+
+              <div className="flex flex-col gap-2">
+                <p className="flex items-center gap-2 text-sm font-semibold text-kumo-strong">
+                  <span className="flex size-5 items-center justify-center rounded-full bg-kumo-brand/10 text-xs text-kumo-brand">3</span>
+                  Apply the schema
                 </p>
                 <CodeBlock title="bash">{`pnpm -C apps/api db:generate   # only after changing the Drizzle schema
 pnpm -C apps/api db:apply:remote`}</CodeBlock>
@@ -519,7 +548,7 @@ pnpm -C apps/api db:apply:remote`}</CodeBlock>
 
               <div className="flex flex-col gap-2">
                 <p className="flex items-center gap-2 text-sm font-semibold text-kumo-strong">
-                  <span className="flex size-5 items-center justify-center rounded-full bg-kumo-brand/10 text-xs text-kumo-brand">3</span>
+                  <span className="flex size-5 items-center justify-center rounded-full bg-kumo-brand/10 text-xs text-kumo-brand">4</span>
                   Set secrets
                 </p>
                 <CodeBlock title="bash">{`# api (control plane)
@@ -529,30 +558,64 @@ wrangler secret put SESSION_SECRET     # signs session + OAuth-state cookies
 # runner (managed runs) — same secret from apps/runner
 cd apps/runner && wrangler secret put RUNNER_SECRET && cd ../..`}</CodeBlock>
                 <p className="text-xs text-kumo-subtle">
-                  Magic-link email works out of the box via Cloudflare&apos;s MailChannels
-                  integration — no EMAIL_FROM needed unless you want a custom sender.
+                  Optional: <span className="font-mono">EMAIL_FROM</span> for a custom magic-link
+                  sender (defaults to Cloudflare&apos;s MailChannels, zero config), GitHub OAuth
+                  app credentials for sign-in with GitHub, and a BYOK model endpoint in the
+                  console&apos;s Settings — without one, planning falls back to Workers AI.
                 </p>
               </div>
 
               <div className="flex flex-col gap-2">
                 <p className="flex items-center gap-2 text-sm font-semibold text-kumo-strong">
-                  <span className="flex size-5 items-center justify-center rounded-full bg-kumo-brand/10 text-xs text-kumo-brand">4</span>
+                  <span className="flex size-5 items-center justify-center rounded-full bg-kumo-brand/10 text-xs text-kumo-brand">5</span>
                   Deploy
                 </p>
                 <CodeBlock title="bash">{`pnpm -C apps/api deploy      # API + dashboard SPA (one worker)
 pnpm -C apps/runner deploy   # managed-run sandbox driver
 pnpm -C apps/mcp deploy      # MCP server for agents`}</CodeBlock>
                 <p className="text-xs text-kumo-subtle">
-                  The API worker serves the dashboard bundle from the same deployment — no
-                  separate Pages project, no CDN config.
+                  Each deploy provisions what its config declares — no console clicking
+                  required:
                 </p>
+                <div className="mt-1 flex flex-col gap-1.5 rounded-lg border border-kumo-hairline bg-kumo-base p-3 text-xs text-kumo-default">
+                  <span className="flex items-start gap-2">
+                    <CubeIcon size={13} className="mt-0.5 shrink-0 text-kumo-brand" />
+                    <span><span className="font-mono">API deploy</span> creates the{" "}
+                    <strong>RepoCoordinator</strong> Durable Object (the per-repo lease
+                    authority, SQLite-backed), registers both <strong>Workflows</strong> —
+                    <span className="font-mono"> genthub-run-workflow</span> (durable per-run
+                    execution with retries) and <span className="font-mono">genthub-review-workflow</span> —
+                    and the <strong>Artifacts</strong> git namespace (implicit on first repo).
+                    The dashboard ships as Static Assets on this worker.</span>
+                  </span>
+                  <span className="flex items-start gap-2">
+                    <CubeIcon size={13} className="mt-0.5 shrink-0 text-kumo-brand" />
+                    <span><span className="font-mono">Runner deploy</span> builds the{" "}
+                    <strong>sandbox container image</strong> from its Dockerfile into the
+                    Cloudflare registry and binds it to the <strong>RunnerSandbox</strong>{" "}
+                    Durable Object (one container per run), plus{" "}
+                    <span className="font-mono">worker_loaders</span> (Code Mode&apos;s isolated
+                    executor) and Workers AI.</span>
+                  </span>
+                  <span className="flex items-start gap-2">
+                    <CubeIcon size={13} className="mt-0.5 shrink-0 text-kumo-brand" />
+                    <span>The <span className="font-mono">cf.artifacts.repo.pushed</span>{" "}
+                    event trigger is declared in <span className="font-mono">wrangler.jsonc</span>{" "}
+                    and activates on deploy: every push to any repo in the namespace starts one
+                    review-Workflow instance — no per-repo wiring.</span>
+                  </span>
+                </div>
               </div>
             </div>
 
             <div className="mt-5 flex flex-col gap-2 rounded-lg border border-kumo-hairline bg-kumo-base p-4 text-sm text-kumo-default">
               <span className="flex items-center gap-2">
-                <KeyIcon size={15} className="text-kumo-brand" /> D1: migrations applied via
-                db:apply:remote
+                <KeyIcon size={15} className="text-kumo-brand" /> D1 + queue + migrations:
+                created by setup.sh, or steps 2–3
+              </span>
+              <span className="flex items-center gap-2">
+                <CubeIcon size={15} className="text-kumo-brand" /> Workflows, Durable Objects,
+                Artifacts, container image, event trigger: created by each worker&apos;s deploy
               </span>
               <span className="flex items-center gap-2">
                 <CubeIcon size={15} className="text-kumo-brand" /> Magic-link email: Cloudflare

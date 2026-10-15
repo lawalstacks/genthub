@@ -24,7 +24,7 @@ import { EChart } from "../../components/charts/EChart";
 import { QuickActions } from "./QuickActions";
 
 const GRANTED = "#22c55e";
-const DENIED = "#f6821f";
+const DENIED = "#ff5e1f";
 
 /** Bucket recent events into fixed windows so the bar chart reads as a pulse. */
 function activitySeries(events: CoordinatorEvent[], buckets = 12, spanMs = 60_000) {

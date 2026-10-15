@@ -264,6 +264,17 @@ async function main() {
     return finish({ status: status ?? "failed", changeId, head });
   }
 
+  // 7b. Pre-merge authorization: the server weighs trust tier + review state
+  //     BEFORE any git merge happens. On refusal the run stops here and the
+  //     target ref is never touched — the gate is not post-hoc bookkeeping.
+  const authz = await api(`/v1/changes/${changeId}/authorize-merge`, "POST");
+  if (!authz.ok) {
+    const code = authz.body?.code ?? "not_authorized";
+    note("blocked", `merge not authorized (${code}): ${authz.body?.error ?? ""}`);
+    return finish({ status: "blocked", changeId, head, error: `merge not authorized: ${code}` });
+  }
+  note("authorized", "server cleared the merge (trust + review)");
+
   // 8. Merge into the target ref and push it — the real reintegration, always
   //    on the CANONICAL repo (with fork-per-run `origin` is the run's fork, so
   //    the baseline is fetched/pushed by URL with the lease token: the only

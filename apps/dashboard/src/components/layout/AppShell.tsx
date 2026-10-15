@@ -54,7 +54,7 @@ export function AppShell() {
       <Sidebar>
         <Sidebar.Header>
           <div className="flex items-center gap-2">
-            <span className="flex size-7 shrink-0 items-center justify-center rounded-md bg-[#f6821f] text-white">
+            <span className="flex size-7 shrink-0 items-center justify-center rounded-md bg-[#ff5e1f] text-white">
               <StackIcon size={16} weight="fill" />
             </span>
             <span className="flex items-center gap-2 group-data-[state=collapsed]/sidebar:hidden">

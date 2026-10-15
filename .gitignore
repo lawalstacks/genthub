@@ -20,7 +20,7 @@ wrangler-state.json
 .vscode/*
 
 # internal docs — not part of the public repo (user decision)
-README.md
+# README.md is tracked (the project face on GitHub) — see git history
 DEMO.md
 ROADMAP.md
 # …except the published CLI package's own README, which npm ships

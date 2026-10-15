@@ -22,8 +22,13 @@ what you intend to change, take a scoped lease, do the work, and hand it back.**
 3. mint lease token   →  a short-TTL, scope-limited write credential
 4. work               →  edit; report coarse activity as you go
 5. push               →  the server verifies your diff is inside your scope
-6. promote            →  merge to the target ref (review-gated)
-7. done               →  mark the task done; the lease is released
+6. authorize          →  genthub_authorize_merge — trust + review checked
+                          BEFORE the target ref is touched (refusal = do not merge)
+7. merge + record      →  you do the git merge into the target ref with your
+                          lease token, then genthub_promote_change records it
+                          (promote does not run git itself; dispatch sandboxes
+                          do the merge step for you)
+8. done               →  mark the task done; the lease is released
 ```
 
 A lease is **exclusive by default**. If another agent holds overlapping scope, your
@@ -42,7 +47,7 @@ is prefixed `genthub_`:
 {
   "mcpServers": {
     "genthub": {
-      "url": "https://genthub-mcp.lawalqozim.workers.dev/mcp",
+      "url": "https://genthub-mcp.miiglu.com/mcp",
       "headers": { "Authorization": "Bearer <your genthub token>" }
     }
   }

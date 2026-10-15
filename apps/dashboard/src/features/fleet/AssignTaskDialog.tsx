@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Banner, Button, Dialog, Field, Select, Text } from "@cloudflare/kumo";
 import { DialogHeader } from "../../components/ui/DialogHeader";
 import { UserIcon } from "@phosphor-icons/react";
@@ -28,6 +28,12 @@ export function AssignTaskDialog({ open, onOpenChange, taskId }: Props) {
   const [agent, setAgent] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState(false);
+
+  // The dialog stays mounted between opens, so the preselect must refresh
+  // every time it opens — not just on the first mount.
+  useEffect(() => {
+    if (open) setTask(taskId ?? "");
+  }, [open, taskId]);
 
   const taskOptions = (tasks.data ?? []).map((t) => ({
     label: `${t.goal.slice(0, 72)}${t.goal.length > 72 ? "…" : ""} (${t.status})`,

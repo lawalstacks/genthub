@@ -350,9 +350,24 @@ export function registerTools(server: McpServer, api: ApiClient): void {
   );
 
   server.registerTool(
+    "genthub_authorize_merge",
+    {
+      description:
+        "Ask the server BEFORE merging: evaluates your trust tier and review state for a change. Only merge to the target ref on success — a refusal (insufficient_trust | needs_approval | …) means do not merge. Record the landed merge afterwards with genthub_promote_change.",
+      inputSchema: { changeId: z.string() },
+    },
+    ({ changeId }) => {
+      const miss = requireToken(api);
+      if (miss) return miss;
+      return guard(() => api.request("POST", `/v1/changes/${id(changeId)}/authorize-merge`));
+    },
+  );
+
+  server.registerTool(
     "genthub_promote_change",
     {
-      description: "Merge a change to a ref (default main). Only a change that passed review may merge.",
+      description:
+        "Record a merge that already landed on a ref (default main): the caller does the actual git merge (fetch the change branch, merge into the ref, push with the lease token), then calls this so the ledger reflects it. Only a change that passed review may be recorded.",
       inputSchema: { changeId: z.string(), mergeCommit: z.string(), ref: z.string().optional() },
     },
     ({ changeId, mergeCommit, ref }) => {

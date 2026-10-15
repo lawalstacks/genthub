@@ -5,6 +5,7 @@ import { CopyButton } from "../../components/ui/CopyButton";
 import { UsersThreeIcon } from "@phosphor-icons/react";
 import { useRegisterAgent } from "../../lib/api/mutations";
 import { useSession } from "../../lib/session";
+import { TierInfoDialog } from "./TierInfoDialog";
 
 const TIERS = [
   { label: "Tier 0 (untrusted)", value: "0" },
@@ -26,6 +27,7 @@ export function RegisterAgentDialog({ open, onOpenChange }: Props) {
   const [name, setName] = useState("");
   const [tier, setTier] = useState("0");
   const [lane, setLane] = useState("");
+  const [tierInfo, setTierInfo] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [createdId, setCreatedId] = useState<string | null>(null);
   const [token, setToken] = useState<string | null>(null);
@@ -34,6 +36,7 @@ export function RegisterAgentDialog({ open, onOpenChange }: Props) {
     setName("");
     setTier("0");
     setLane("");
+    setTierInfo(false);
     setError(null);
     setCreatedId(null);
     setToken(null);
@@ -138,6 +141,13 @@ export function RegisterAgentDialog({ open, onOpenChange }: Props) {
                 onValueChange={(v) => setTier(String(v ?? "0"))}
               />
             </Field>
+            <button
+              type="button"
+              onClick={() => setTierInfo(true)}
+              className="self-start text-xs font-medium text-kumo-brand hover:underline"
+            >
+              Agent tiers: what each one can do →
+            </button>
             <Button
               type="submit"
               loading={register.isPending}
@@ -155,6 +165,8 @@ export function RegisterAgentDialog({ open, onOpenChange }: Props) {
             <Text variant="error">{error}</Text>
           </div>
         ) : null}
+
+        <TierInfoDialog open={tierInfo} onOpenChange={setTierInfo} />
 
         <div className="mt-6 flex justify-end">
           <Dialog.Close
