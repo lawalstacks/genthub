@@ -9,6 +9,7 @@ import {
 import { Link } from "react-router-dom";
 import { cn } from "../../lib/cn";
 import { routes } from "../../components/layout/nav";
+import { ThemeToggle } from "../../components/layout/ThemeToggle";
 
 /** The concrete, API-backed things an agent can do. */
 const CAPABILITIES = [
@@ -38,7 +39,7 @@ function Cta({ to, primary, children }: { to: string; primary?: boolean; childre
         "inline-flex items-center justify-center gap-2 rounded-full px-7 py-3 text-base font-semibold",
         "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-kumo-brand/40",
         primary
-          ? "bg-[#f6821f] text-white shadow-sm transition-colors hover:brightness-95"
+          ? "bg-[#d63c01] text-white shadow-sm transition-colors hover:bg-[#b23100]"
           : "border border-kumo-hairline bg-kumo-base text-kumo-strong transition-colors hover:bg-kumo-elevated",
       )}
     >
@@ -84,9 +85,10 @@ export function LandingPage() {
           >
             <GithubLogoIcon size={16} />
           </a>
+          <ThemeToggle />
           <Link
             to={routes.overview}
-            className="inline-flex items-center gap-1.5 rounded-full bg-[#f6821f] px-4 py-2 text-base font-semibold text-white transition-colors hover:brightness-95"
+            className="inline-flex items-center gap-1.5 rounded-full bg-[#d63c01] px-4 py-2 text-base font-semibold text-white transition-colors hover:bg-[#b23100]"
           >
             <span className="hidden sm:inline">Open </span>Playground
           </Link>

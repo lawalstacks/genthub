@@ -14,6 +14,7 @@ import {
 import { Link } from "react-router-dom";
 import { cn } from "../../lib/cn";
 import { routes } from "../../components/layout/nav";
+import { ThemeToggle } from "../../components/layout/ThemeToggle";
 import { CLI_NPM_URL, CLI_PACKAGE, GENTHUB_ORIGIN, MCP_URL } from "../../lib/clients";
 
 function CodeBlock({ title, children }: { title?: string; children: string }) {
@@ -114,13 +115,16 @@ export function DocsPage() {
           <Badge variant="beta" className="hidden sm:inline">
             Beta
           </Badge>
-          <Link
-            to={routes.overview}
-            className="ml-auto inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium text-kumo-strong transition-colors hover:bg-kumo-recessed"
-          >
-            <ArrowLeftIcon size={15} />
-            <span className="hidden sm:inline">Back to</span> Playground
-          </Link>
+          <div className="ml-auto flex items-center gap-2">
+            <ThemeToggle />
+            <Link
+              to={routes.overview}
+              className="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium text-kumo-strong transition-colors hover:bg-kumo-recessed"
+            >
+              <ArrowLeftIcon size={15} />
+              <span className="hidden sm:inline">Back to</span> Playground
+            </Link>
+          </div>
         </div>
         {/* Mobile: horizontal nav chips instead of the sidebar */}
         <nav className="flex gap-1 overflow-x-auto px-4 pb-2 lg:hidden">
