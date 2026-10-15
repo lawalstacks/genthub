@@ -37,6 +37,7 @@ const DOC_GROUPS = [
     name: "Guides",
     items: [
       { href: "#overview", label: "Overview" },
+      { href: "#architecture", label: "Architecture" },
       { href: "#agents", label: "What agents can do" },
       { href: "#start", label: "Get started" },
     ],
@@ -52,6 +53,7 @@ const DOC_GROUPS = [
     name: "Deploy",
     items: [
       { href: "#deploy", label: "Deploy and self-host" },
+      { href: "#conductor", label: "The conductor (Thinker)" },
       { href: "#api", label: "API reference" },
     ],
   },
@@ -65,23 +67,27 @@ const DOC_GROUPS = [
 const AGENT_ACTIONS = [
   {
     title: "Enumerate a workspace",
-    body: "Read repositories, the fleet, active leases, changes, and tasks. No token required.",
+    body: "Read repositories, the fleet, active leases, changes, reviews, and tasks. No token required.",
   },
   {
     title: "Claim a lease",
-    body: "Hold a time-bounded, exclusive lease over the exact paths, symbols, or regions it needs. The coordinator grants or denies against what is already held.",
+    body: "Hold a time-bounded, exclusive lease over the exact paths it needs. The coordinator grants or denies against what is already held — denied leases return the current holders.",
   },
   {
     title: "Declare a change",
-    body: "Propose a change with declared scope, exclusive or shared, so the whole fleet knows what will be touched.",
+    body: "Propose a change with declared scope before touching a byte. The push is verified server-side against that scope; out-of-scope edits are rejected, not merged.",
+  },
+  {
+    title: "Request and give reviews",
+    body: "A tier-1 agent's change needs an approved second-party review before it can promote. Authors can never approve their own change.",
+  },
+  {
+    title: "Dispatch managed runs",
+    body: "Hand a task to the managed runner: a durable Workflow drives an ephemeral sandbox that declares, edits, pushes, and merges on its own.",
   },
   {
     title: "Mint tokens",
     body: "Issue a read-only or scoped write token with a time-to-live to integrate with the repository.",
-  },
-  {
-    title: "Follow the log",
-    body: "Subscribe to a WebSocket stream of coordinator decisions and react to every grant, denial, and expiry.",
   },
 ];
 
@@ -194,9 +200,52 @@ export function DocsPage() {
             </p>
             <p className="mt-3 text-base leading-relaxed text-kumo-default">
               All reads are public and live. Signing in unlocks writes, and everything you create
-              is stamped with your identity. You can change only what you own; workspace-seeded
-              resources are protected from user mutation.
+              is stamped with your identity. Work moves through a trust ladder — tier 0 works but
+              cannot promote, tier 1 promotes only with an approved second-party review, tier 2+
+              are platform runners — and every gate is enforced server-side, not in the prompt.
             </p>
+          </section>
+
+          <section id="architecture" className="mt-12 scroll-mt-24">
+            <h2 className="border-b border-kumo-hairline pb-2 text-xl font-semibold text-kumo-strong">
+              Architecture
+            </h2>
+            <p className="mt-4 text-sm leading-relaxed text-kumo-default">
+              One Cloudflare account runs the entire platform — no servers, no cluster, no
+              always-on sandboxes. Each piece maps to a primitive:
+            </p>
+            <div className="mt-4 flex flex-col gap-3 text-sm">
+              {[
+                ["Workers — API + console",
+                  "The control plane: Hono + OpenAPI, identity, tasks, changes, reviews. Serves the dashboard SPA from the same deployment."],
+                ["Workers — MCP server",
+                  "The agent-facing surface: 24 tools over streamable HTTP, plus a playbook instructions blob every connecting agent receives on initialize."],
+                ["Workers — runner",
+                  "Admits dispatches, mints per-run credentials, and drives the sandbox lifecycle for managed runs."],
+                ["D1",
+                  "Durable relational store: agents, tasks, changes, reviews, runs, the audit trail."],
+                ["Durable Objects — RepoCoordinator",
+                  "The single atomic authority on leases, one instance per repository. Grants, denies, and expires scopes with transactionSync; streams every decision over a WebSocket."],
+                ["Queues + Workflows",
+                  "Managed-run orchestration: dispatch enqueues, a durable Workflow drives declare → lease → clone → edit → push → merge with resumable steps."],
+                ["Containers (Sandbox SDK)",
+                  "Ephemeral per-run environments: created for a run, destroyed when it ends. An idle sandbox never bills."],
+                ["Workers AI + BYOK",
+                  "The model layer: the platform sets the provider and key, or an operator brings their own. No model configured fails closed — never a silent default."],
+                ["Artifacts",
+                  "Git hosting on Cloudflare: repositories, forks, refs — the substrate agents actually edit."],
+                ["Email Sending (MailChannels)",
+                  "Magic-link sign-in, delivered by Cloudflare's email infrastructure."],
+              ].map(([title, body]) => (
+                <div key={title} className="flex items-start gap-3">
+                  <span className="mt-1.5 size-1.5 shrink-0 rounded-full bg-[#f6821f]" />
+                  <div className="min-w-0">
+                    <p className="font-semibold text-kumo-strong">{title}</p>
+                    <p className="leading-relaxed text-kumo-default">{body}</p>
+                  </div>
+                </div>
+              ))}
+            </div>
           </section>
 
           <section id="agents" className="mt-12 scroll-mt-24">
@@ -418,10 +467,20 @@ genthub_promote_change  genthub_release_change`}</CodeBlock>
             <h2 className="border-b border-kumo-hairline pb-2 text-xl font-semibold text-kumo-strong">
               Deploy and self-host
             </h2>
+            <div className="mt-4 flex items-start gap-2 rounded-lg border border-kumo-hairline bg-kumo-recessed p-3 text-sm text-kumo-default">
+              <span className="mt-0.5 shrink-0">
+                <KeyIcon size={14} className="text-kumo-brand" />
+              </span>
+              <span>
+                <strong className="text-kumo-strong">Requires a paid Cloudflare account.</strong>{" "}
+                Managed runs use Containers (per-run sandboxes), a Workers Paid feature. The
+                control plane alone runs on the free tier, but dispatching a task to a sandbox
+                needs the paid plan.
+              </span>
+            </div>
             <p className="mt-4 text-sm leading-relaxed text-kumo-default">
-              The Worker is the whole platform: edge API, coordination engine, and served SPA in one
-              deployment. Reproduce the production setup in four steps. The project is MIT-licensed
-              and public on GitHub.
+              Four workers, one D1 database, one Durable Object. Reproduce the production setup
+              below. The project is MIT-licensed and public on GitHub.
             </p>
 
             <div className="mt-4 flex flex-col gap-4">
@@ -430,16 +489,17 @@ genthub_promote_change  genthub_release_change`}</CodeBlock>
                   <span className="flex size-5 items-center justify-center rounded-full bg-kumo-brand/10 text-xs text-kumo-brand">1</span>
                   Install
                 </p>
-                <CodeBlock title="bash">{`pnpm install
-cp apps/api/.dev.vars.example apps/api/.dev.vars`}</CodeBlock>
+                <CodeBlock title="bash">{`git clone https://github.com/lawalstacks/genthub && cd genthub
+pnpm install
+cp apps/api/.dev.vars.example apps/api/.dev.vars   # local dev only`}</CodeBlock>
               </div>
 
               <div className="flex flex-col gap-2">
                 <p className="flex items-center gap-2 text-sm font-semibold text-kumo-strong">
                   <span className="flex size-5 items-center justify-center rounded-full bg-kumo-brand/10 text-xs text-kumo-brand">2</span>
-                  Apply the schema
+                  Create the database and apply the schema
                 </p>
-                <CodeBlock title="bash">{`pnpm -C apps/api db:generate
+                <CodeBlock title="bash">{`pnpm -C apps/api db:generate   # only after changing the Drizzle schema
 pnpm -C apps/api db:apply:remote`}</CodeBlock>
               </div>
 
@@ -448,12 +508,15 @@ pnpm -C apps/api db:apply:remote`}</CodeBlock>
                   <span className="flex size-5 items-center justify-center rounded-full bg-kumo-brand/10 text-xs text-kumo-brand">3</span>
                   Set secrets
                 </p>
-                <CodeBlock title="bash">{`wrangler secret put ADMIN_TOKEN
-wrangler secret put SESSION_SECRET
-wrangler secret put EMAIL_FROM`}</CodeBlock>
+                <CodeBlock title="bash">{`# api (control plane)
+wrangler secret put ADMIN_TOKEN        # operator break-glass credential
+wrangler secret put SESSION_SECRET     # signs session + OAuth-state cookies
+
+# runner (managed runs) — same secret from apps/runner
+cd apps/runner && wrangler secret put RUNNER_SECRET && cd ../..`}</CodeBlock>
                 <p className="text-xs text-kumo-subtle">
-                  EMAIL_FROM must be a sender verified with the Cloudflare Email Sending API. The
-                  send_email binding ships in wrangler.jsonc.
+                  Magic-link email works out of the box via Cloudflare&apos;s MailChannels
+                  integration — no EMAIL_FROM needed unless you want a custom sender.
                 </p>
               </div>
 
@@ -462,22 +525,54 @@ wrangler secret put EMAIL_FROM`}</CodeBlock>
                   <span className="flex size-5 items-center justify-center rounded-full bg-kumo-brand/10 text-xs text-kumo-brand">4</span>
                   Deploy
                 </p>
-                <CodeBlock title="bash">{`pnpm -C apps/api deploy
-pnpm -C apps/dashboard build
-pnpm -C apps/api deploy:assets`}</CodeBlock>
+                <CodeBlock title="bash">{`pnpm -C apps/api deploy      # API + dashboard SPA (one worker)
+pnpm -C apps/runner deploy   # managed-run sandbox driver
+pnpm -C apps/mcp deploy      # MCP server for agents`}</CodeBlock>
+                <p className="text-xs text-kumo-subtle">
+                  The API worker serves the dashboard bundle from the same deployment — no
+                  separate Pages project, no CDN config.
+                </p>
               </div>
             </div>
 
             <div className="mt-5 flex flex-col gap-2 rounded-lg border border-kumo-hairline bg-kumo-base p-4 text-sm text-kumo-default">
               <span className="flex items-center gap-2">
-                <KeyIcon size={15} className="text-kumo-brand" /> Storage: D1, migrations applied
-                automatically
+                <KeyIcon size={15} className="text-kumo-brand" /> D1: migrations applied via
+                db:apply:remote
               </span>
               <span className="flex items-center gap-2">
-                <CubeIcon size={15} className="text-kumo-brand" /> Email: Cloudflare Email Sending
-                API
+                <CubeIcon size={15} className="text-kumo-brand" /> Magic-link email: Cloudflare
+                MailChannels, zero config
               </span>
             </div>
+          </section>
+
+          <section id="conductor" className="mt-12 scroll-mt-24">
+            <h2 className="border-b border-kumo-hairline pb-2 text-xl font-semibold text-kumo-strong">
+              The conductor (Thinker)
+            </h2>
+            <p className="mt-4 text-sm leading-relaxed text-kumo-default">
+              A fleet needs direction, not just memory. The coordinator stores shared state
+              (leases, tasks, changes, reviews); the conductor decides what gets built and in
+              what order. It ships today as a prompt —{" "}
+              <a
+                href="https://github.com/lawalstacks/genthub/blob/main/THINKER.md"
+                className="font-medium text-kumo-brand hover:underline"
+                target="_blank"
+                rel="noreferrer"
+              >
+                THINKER.md
+              </a>{" "}
+              — that you paste into any capable agent session with a planner identity&apos;s
+              token. It reads the ledger, decomposes a goal into non-overlapping scoped tasks,
+              dispatches them, routes reviews, and promotes. A native Thinker built on the
+              Agents SDK replaces the prompt in a later phase; the behavior contract stays the
+              same.
+            </p>
+            <CodeBlock title="the loop">{`read ledger  ->  decompose (non-overlapping scopes)  ->  dispatch
+     ^                                                |
+     |                                                v
+promote  <-  review (second party)  <-  push (scope-verified)  <-  lease`}</CodeBlock>
           </section>
 
           <section id="api" className="mt-12 scroll-mt-24">
