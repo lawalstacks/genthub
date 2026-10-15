@@ -16,12 +16,41 @@ const CUSTOM_MODEL = "__custom__";
 const AI_MODEL_CHOICES: { label: string; value: string }[] = [
   { label: "@cf/meta/llama-3.3-70b-instruct-fp8-fast — Llama 3.3 70B (default)", value: "@cf/meta/llama-3.3-70b-instruct-fp8-fast" },
   { label: "@cf/qwen/qwen3-30b-a3b-fp8 — Qwen3 30B MoE (newest on free tier)", value: "@cf/qwen/qwen3-30b-a3b-fp8" },
+  { label: "@cf/qwen/qwen3.8-27b — Qwen 3.8 27B (vision, 262k ctx)", value: "@cf/qwen/qwen3.8-27b" },
   { label: "@cf/meta/llama-4-scout-17b-16e-instruct — Llama 4 Scout", value: "@cf/meta/llama-4-scout-17b-16e-instruct" },
   { label: "@cf/qwen/qwen2.5-coder-32b-instruct — Qwen 2.5 Coder 32B", value: "@cf/qwen/qwen2.5-coder-32b-instruct" },
   { label: "@cf/meta/llama-3.1-70b-instruct — Llama 3.1 70B", value: "@cf/meta/llama-3.1-70b-instruct" },
+  // Frontier models — ids verified against the live Workers AI catalog (Oct
+  // 2026). "(paid)" ones fail closed on Workers Free billing (glm-5.3 +
+  // gpt-oss/nemotron confirmed by live check): needs Workers Paid or prepaid
+  // AI Gateway credits. Anything else stays typeable via "Custom model id…".
+  { label: "@cf/zai-org/glm-5.3 — GLM-5.3 flagship coding, 1M ctx (paid)", value: "@cf/zai-org/glm-5.3" },
+  { label: "@cf/moonshotai/kimi-k2.7-code — Kimi K2.7 Code, 262k ctx (paid)", value: "@cf/moonshotai/kimi-k2.7-code" },
+  { label: "@cf/deepseek-ai/deepseek-v4-pro-0813 — DeepSeek V4 Pro reasoning, 1M ctx (paid)", value: "@cf/deepseek-ai/deepseek-v4-pro-0813" },
+  { label: "@cf/openai/gpt-oss-120b — GPT-OSS 120B high reasoning (paid)", value: "@cf/openai/gpt-oss-120b" },
+  { label: "@cf/nvidia/nemotron-3-120b-a12b — Nemotron 3 Super for multi-agent (paid)", value: "@cf/nvidia/nemotron-3-120b-a12b" },
   { label: "Custom model id…", value: CUSTOM_MODEL },
 ];
 const AI_MODEL_VALUES = AI_MODEL_CHOICES.map((c) => c.value);
+
+/**
+ * BYOK endpoint presets — OpenAI-compatible roots the runner can POST to
+ * (`<baseUrl>/chat/completions`). Presentation only: any URL still pastes
+ * free-form, and saving never depends on matching a preset.
+ */
+const CUSTOM_ENDPOINT = "__custom__";
+const BYOK_PRESETS: { label: string; value: string }[] = [
+  { label: "Custom URL…", value: CUSTOM_ENDPOINT },
+  { label: "OpenRouter", value: "https://openrouter.ai/api/v1" },
+  { label: "OpenAI", value: "https://api.openai.com/v1" },
+  { label: "Groq", value: "https://api.groq.com/openai/v1" },
+  { label: "Together AI", value: "https://api.together.xyz/v1" },
+  { label: "DeepSeek", value: "https://api.deepseek.com/v1" },
+  { label: "Mistral", value: "https://api.mistral.ai/v1" },
+  { label: "xAI", value: "https://api.x.ai/v1" },
+  { label: "Google Gemini (OpenAI-compatible)", value: "https://generativelanguage.googleapis.com/v1beta/openai" },
+  { label: "Anthropic (OpenAI-compatible)", value: "https://api.anthropic.com/v1" },
+];
 
 /**
  * Settings — the brain's configuration (Phase 2.1, BYOK).
@@ -123,9 +152,27 @@ export function SettingsPage() {
           >
             <SectionCard
               title="Custom endpoint (BYOK)"
-              description="Any OpenAI-compatible API: send POST <baseUrl>/chat/completions with a Bearer key. Set both fields together, or clear both to return to the fallback."
+              description="Any OpenAI-compatible API: pick a provider preset below or paste your own URL — the runner sends POST <baseUrl>/chat/completions with a Bearer key. Set both fields together, or clear both to return to the fallback."
             >
               <div className="flex flex-col gap-3 p-4">
+                <Field label="Provider preset">
+                  <Select
+                    className="w-full min-w-0"
+                    items={BYOK_PRESETS}
+                    value={
+                      BYOK_PRESETS.some((p) => p.value === baseUrl) ? baseUrl : CUSTOM_ENDPOINT
+                    }
+                    onValueChange={(v) => {
+                      const picked = BYOK_PRESETS.find((p) => p.value === String(v ?? ""));
+                      // "Custom URL…" leaves the fields as-is for free-form pasting.
+                      if (picked && picked.value !== CUSTOM_ENDPOINT) {
+                        setBaseUrl(picked.value);
+                        setProviderLabel(picked.label);
+                      }
+                    }}
+                    disabled={!user}
+                  />
+                </Field>
                 <div className="grid gap-3 sm:grid-cols-2">
                   <div className="min-w-0">
                     <Field label="Provider label">
