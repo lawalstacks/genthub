@@ -64,7 +64,7 @@ export function useImportRepo() {
 export function useRegisterAgent() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (input: { name: string; trustTier?: number }) =>
+    mutationFn: (input: { name: string; trustTier?: number; allowedScopes?: string[] }) =>
       apiFetch<{ agent: Agent; token?: string }>("/agents", {
         method: "POST",
         body: JSON.stringify(input),

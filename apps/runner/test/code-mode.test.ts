@@ -90,6 +90,24 @@ describe("POST /plan — Code Mode", () => {
     expect(body.detail.join(" ")).toContain("out-of-scope");
   });
 
+  it("accepts any file under a whole-repo scope ('/')", async () => {
+    const whole = `export default async function plan() {
+  return {
+    files: [
+      { path: "/salfold.md", content: "x" },
+      { path: "src/deep/new.ts", content: "y" },
+    ],
+    summary: "s",
+    message: "m",
+  };
+}`;
+    const res = await call("/plan", planRequest({ paths: ["/"] }), testEnv({ AI: ai(whole) }));
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { files: { path: string }[] };
+    // Absolute paths are normalized to repo-relative, never rejected.
+    expect(body.files.map((f) => f.path)).toEqual(["salfold.md", "src/deep/new.ts"]);
+  });
+
   it("rejects a program that returns no files", async () => {
     const empty = `export default async function plan() { return { files: [] }; }`;
     const res = await call("/plan", planRequest(), testEnv({ AI: ai(empty) }));

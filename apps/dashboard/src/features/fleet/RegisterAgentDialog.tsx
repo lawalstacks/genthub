@@ -25,6 +25,7 @@ export function RegisterAgentDialog({ open, onOpenChange }: Props) {
 
   const [name, setName] = useState("");
   const [tier, setTier] = useState("0");
+  const [lane, setLane] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [createdId, setCreatedId] = useState<string | null>(null);
   const [token, setToken] = useState<string | null>(null);
@@ -32,6 +33,7 @@ export function RegisterAgentDialog({ open, onOpenChange }: Props) {
   function reset() {
     setName("");
     setTier("0");
+    setLane("");
     setError(null);
     setCreatedId(null);
     setToken(null);
@@ -40,8 +42,16 @@ export function RegisterAgentDialog({ open, onOpenChange }: Props) {
 
   async function submit() {
     setError(null);
+    const allowedScopes = lane
+      .split(",")
+      .map((p) => p.trim())
+      .filter(Boolean);
     try {
-      const res = await register.mutateAsync({ name: name.trim(), trustTier: Number(tier) });
+      const res = await register.mutateAsync({
+        name: name.trim(),
+        trustTier: Number(tier),
+        allowedScopes: allowedScopes.length ? allowedScopes : undefined,
+      });
       setCreatedId(res.agent.id);
       setToken(res.token ?? null);
     } catch (err) {
@@ -105,6 +115,18 @@ export function RegisterAgentDialog({ open, onOpenChange }: Props) {
                 placeholder="architect-agent"
                 autoComplete="off"
                 required
+              />
+            </Field>
+            <Field
+              label="Lane"
+              description="Path prefixes this agent may ever declare work in (e.g. src/api, docs). Leave blank for the whole repo."
+            >
+              <Input
+                aria-label="Lane"
+                value={lane}
+                onChange={(e) => setLane(e.target.value)}
+                placeholder="blank = whole repo"
+                autoComplete="off"
               />
             </Field>
             <Field label="Trust tier" description="Higher tiers may hold broader leases.">

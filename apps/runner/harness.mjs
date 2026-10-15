@@ -221,8 +221,8 @@ async function main() {
 
   const changedPaths = [];
   for (const f of plan.files) {
-    const rel = String(f.path).replace(/^\.\//, "");
-    if (!rel || rel.startsWith("/") || rel.split("/").includes("..")) continue;
+    const rel = String(f.path).replace(/^\.\//, "").replace(/^\/+/, "");
+    if (!rel || rel.split("/").includes("..")) continue;
     const abs = `${repoDir}/${rel}`;
     mkdirSync(dirname(abs), { recursive: true });
     writeFileSync(abs, f.content);

@@ -420,7 +420,8 @@ The function must return:
 
 Rules:
 - Produce the COMPLETE final contents of every file you create or modify.
-- Only touch paths inside ctx.scope (in scope = equals a scope prefix or starts with it + "/").
+- Only touch paths inside ctx.scope (in scope = equals a scope prefix or starts with it + "/"). A scope of "/" means the whole repository is in scope.
+- Paths are always repository-relative (e.g. src/api.ts, README.md) — never absolute, never with a leading "/", even when the scope is "/".
 - Make real, working changes that accomplish ctx.goal. No placeholders, no TODOs, no "rest unchanged" markers.
 - Omit files you do not change. Never delete files.
 - summary: one line, max 120 chars. message: a conventional-commit subject (e.g. "feat: add health endpoint").
@@ -454,6 +455,8 @@ function inScope(path: string, scope: string[]): boolean {
   const p = path.replace(/\\/g, "/").replace(/^\.\//, "");
   if (!p || p.startsWith("/") || p.split("/").includes("..")) return false;
   return scope.some((s) => {
+    // "/" is the whole-repo claim (matches the server's pathsOverlap).
+    if (s === "/") return true;
     const prefix = s.replace(/\/+$/, "");
     return p === prefix || p.startsWith(`${prefix}/`);
   });
@@ -574,6 +577,11 @@ export default {
         detail.push("files must be { path, content } string pairs");
         break;
       }
+      // Models sometimes treat scope "/" as a filesystem root and emit
+      // absolute paths ("/salfold.md"). A checkout only has repo-relative
+      // paths — normalize instead of rejecting; the ".." guard in inScope
+      // still blocks any escape above the workspace.
+      f.path = f.path.replace(/^\.\//, "").replace(/^\/+/, "");
       if (!inScope(f.path, ctx.scope)) {
         detail.push(`out-of-scope path: ${f.path} (declared: ${ctx.scope.join(", ")})`);
         break;

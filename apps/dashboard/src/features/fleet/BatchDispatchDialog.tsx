@@ -46,10 +46,10 @@ export function BatchDispatchDialog({ open, onOpenChange, taskIds }: Props) {
       .split(",")
       .map((p) => p.trim())
       .filter(Boolean);
-    if (!scopePaths.length) {
-      setError("Scope paths are required — dispatch narrows scope, never the whole repo.");
-      return;
-    }
+    // Blank = the explicit whole-repo claim ("/"). Note: every run in this
+    // batch shares ONE scope, so a whole-repo batch serializes itself (the
+    // coordinator grants one and denies the rest until it releases).
+    if (!scopePaths.length) scopePaths.push("/");
     try {
       const settled = await dispatch.mutateAsync({
         taskIds,
@@ -133,14 +133,13 @@ export function BatchDispatchDialog({ open, onOpenChange, taskIds }: Props) {
             </Field>
             <Field
               label="Scope paths"
-              description="Comma-separated prefixes every run may touch. Required."
-              required
+              description="Comma-separated prefixes every run may touch. Blank or / = whole repo (runs then serialize — one exclusive lease at a time)."
             >
               <Input
                 aria-label="Scope paths"
                 value={paths}
                 onChange={(e) => setPaths(e.target.value)}
-                placeholder="src/api, docs"
+                placeholder="src/api, docs — or blank for whole repo"
                 autoComplete="off"
               />
             </Field>

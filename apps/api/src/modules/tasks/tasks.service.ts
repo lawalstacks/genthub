@@ -127,7 +127,9 @@ export function tasksService(env: Env) {
         throw AppError.badRequest("task has no baseline repo; pass `repo` in the body");
       }
       if (!input.paths.length) {
-        throw AppError.badRequest("`paths` is required: dispatch narrows scope, never the whole repo");
+        throw AppError.badRequest(
+          "`paths` is required — pass [\"/\"] for an exclusive whole-repo lease (scaffold), or narrow prefixes so parallel runs don't collide",
+        );
       }
       // A run merges into the target ref, which requires the repo to have at
       // least one commit. Dispatch self-heals: an empty repo is seeded with a

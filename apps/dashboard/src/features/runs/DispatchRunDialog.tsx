@@ -49,10 +49,10 @@ export function DispatchRunDialog({ open, onOpenChange, taskId }: Props) {
       .split(",")
       .map((p) => p.trim())
       .filter(Boolean);
-    if (!scopePaths.length) {
-      setError("Scope paths are required — dispatch narrows scope, never the whole repo.");
-      return;
-    }
+    // Blank = the explicit whole-repo claim ("/"): an exclusive lease on
+    // everything, which is what a scaffold run needs. Narrow prefixes still
+    // coordinate best — two runs can only run side by side on disjoint paths.
+    if (!scopePaths.length) scopePaths.push("/");
     try {
       await dispatch.mutateAsync({
         taskId: selected,
@@ -112,14 +112,13 @@ export function DispatchRunDialog({ open, onOpenChange, taskId }: Props) {
             </Field>
             <Field
               label="Scope paths"
-              description="Comma-separated prefixes the run may touch. Required."
-              required
+              description="Comma-separated prefixes the run may touch (e.g. src/api, docs). Blank or / = whole repo — an exclusive lease on everything, for scaffolds."
             >
               <Input
                 aria-label="Scope paths"
                 value={paths}
                 onChange={(e) => setPaths(e.target.value)}
-                placeholder="src/api, docs"
+                placeholder="src/api, docs — or blank for whole repo"
                 autoComplete="off"
               />
             </Field>

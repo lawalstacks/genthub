@@ -153,7 +153,9 @@ export function FleetPage() {
                     </Table.Cell>
                     <Table.Cell>
                       <span className="font-mono text-xs text-kumo-subtle">
-                        {a.allowedScopes?.length ? a.allowedScopes.join(", ") : "whole repo"}
+                        {!a.allowedScopes?.length || a.allowedScopes.includes("/")
+                          ? "whole repo"
+                          : a.allowedScopes.join(", ")}
                       </span>
                     </Table.Cell>
                   </Table.Row>

@@ -57,7 +57,7 @@ export const DispatchTaskBody = z
       .min(1)
       .openapi({
         description:
-          "Scope paths the run may touch. Required — dispatch narrows scope instead of defaulting to the whole repo.",
+          "Scope paths the run may touch. Pass \"/\" for an exclusive whole-repo lease (scaffold); narrow prefixes coordinate better.",
         example: ["src/api"],
       }),
     intent: z.string().optional().openapi({ description: "Defaults to the task goal." }),
