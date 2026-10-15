@@ -88,7 +88,10 @@ const verifyRoute = createRoute({
 authRouter.openapi(verifyRoute, async (c) => {
   const { email, code } = c.req.valid("json");
   const result = await authService(c.env).verifyMagicLink(email, code);
-  const opts = sessionCookieOptions(result.secure);
+  // A browser silently DROPS a Secure cookie that was set over http, so the
+  // Secure flag must mirror the actual connection, not just the environment.
+  const secure = result.secure && new URL(c.req.url).protocol === "https:";
+  const opts = sessionCookieOptions(secure);
   setCookie(c, SESSION_COOKIE, result.cookie, opts);
   console.warn(
     JSON.stringify({
@@ -159,6 +162,7 @@ authRouter.openapi(githubCallbackRoute, async (c) => {
     throw new AppError(401, "GitHub sign-in was cancelled", "github_cancelled");
   }
   const result = await authService(c.env).githubCallback(query);
-  setCookie(c, SESSION_COOKIE, result.cookie, sessionCookieOptions(result.secure));
+  const secure = result.secure && new URL(c.req.url).protocol === "https:";
+  setCookie(c, SESSION_COOKIE, result.cookie, sessionCookieOptions(secure));
   return c.redirect(result.location, 302);
 });
