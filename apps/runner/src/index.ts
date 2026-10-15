@@ -202,6 +202,13 @@ export interface RunConfig {
   model?: RunModelConfig;
   /** Carried so the harness can call /plan and /model from inside the container. Dies with the sandbox. */
   runnerSecret?: string;
+  /**
+   * Dispatch snapshot (P1 unit 3): the shared batch context + the other
+   * lanes in this repo. Passed through to POST /plan so the plan model
+   * stays consistent with the batch (SPEC §18.1 prompt contract).
+   */
+  context?: string;
+  siblings?: RunnerSibling[];
 }
 
 /**
@@ -211,6 +218,16 @@ export interface RunConfig {
 export type RunModelConfig =
   | { mode: "custom"; baseUrl: string; model: string; apiKey?: string }
   | { mode: "workers-ai"; model: string };
+
+/** Another lane working in the same repo — a ledger fact (goal/scope/status). */
+export interface RunnerSibling {
+  kind?: string;
+  id?: string;
+  agent?: string;
+  goal?: string;
+  status?: string;
+  scope?: string[];
+}
 
 interface ApiResult {
   status: number;
@@ -414,7 +431,12 @@ Respond by writing ONE self-contained JavaScript (ESM) module that exports a def
 
   export default async function plan(ctx) { ... }
 
-where ctx = { goal, intent, scope, tree, files }.
+where ctx = { goal, intent, scope, tree, files, dispatch }.
+
+ctx.dispatch carries the shared batch state injected at dispatch (same context for everyone):
+  ctx.dispatch.context — where the idea comes from and what the batch has learned so far (coordinator memory).
+  ctx.dispatch.siblings — the other lanes working in this repo right now: [{ kind, id, agent, goal, status, scope }].
+Stay consistent with them: do not duplicate or contradict a sibling's work, and never do a sibling's work — ctx.scope remains the only paths you may touch, regardless of what the context says.
 The function must return:
   { files: [{ path, content }], summary, message }
 
@@ -833,6 +855,7 @@ export default {
           context?: { tree?: unknown; files?: unknown };
           model?: RunModelConfig | null;
           feedback?: string;
+          dispatch?: { context?: string; siblings?: RunnerSibling[] };
         };
         if (!input.goal || !Array.isArray(input.paths) || input.paths.length === 0 || !input.context) {
           return Response.json(
@@ -853,6 +876,17 @@ export default {
                 .filter((f) => typeof f?.path === "string" && typeof f?.content === "string")
                 .map((f) => ({ path: f.path as string, content: f.content as string }))
             : [],
+          // Dispatch snapshot — optional (older callers omit it); bounded so a
+          // runaway coordinator memory can't flood the plan prompt.
+          dispatch: {
+            context:
+              typeof input.dispatch?.context === "string"
+                ? input.dispatch.context.slice(0, 12_000)
+                : "",
+            siblings: Array.isArray(input.dispatch?.siblings)
+              ? (input.dispatch.siblings as RunnerSibling[]).slice(0, 40)
+              : [],
+          },
         };
         const user =
           JSON.stringify(ctx) +
@@ -896,6 +930,8 @@ export default {
           agentId?: string;
           targetRef?: string;
           model?: RunModelConfig;
+          context?: string;
+          siblings?: RunnerSibling[];
         };
         if (!input.repo || !input.goal) {
           return Response.json({ error: "repo and goal are required" }, { status: 400 });
@@ -975,6 +1011,9 @@ export default {
           // /plan from inside the container (both die with the sandbox).
           model: input.model,
           runnerSecret: env.RUNNER_SECRET,
+          // Dispatch snapshot, passed straight through to the harness → /plan.
+          context: input.context,
+          siblings: input.siblings,
         };
         const result = await sandbox.runAgent(config);
 

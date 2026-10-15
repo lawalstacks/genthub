@@ -47,4 +47,17 @@ export const coordinatorEvents = sqliteTable("events", {
   createdAt: integer("created_at").notNull(),
 });
 
-export const coordinatorSchema = { leases, counters, coordinatorEvents };
+/**
+ * Living batch context — SPEC §18.1: origin of the idea, plan, decisions,
+ * lessons. It compounds and is superseded in place (one row per key), so it
+ * lives HERE in the coordinator's DO SQLite — never in D1 (which would turn
+ * into a plan-churn dump). Dispatch injects a snapshot of these rows.
+ */
+export const contextRows = sqliteTable("context", {
+  key: text("key").primaryKey(),
+  value: text("value").notNull(),
+  updatedBy: text("updated_by").notNull(),
+  updatedAt: integer("updated_at").notNull(),
+});
+
+export const coordinatorSchema = { leases, counters, coordinatorEvents, contextRows };

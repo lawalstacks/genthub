@@ -30,6 +30,8 @@ const {
   runnerUrl,
   model,
   runnerSecret,
+  context,
+  siblings,
 } = cfg;
 
 const auth = {
@@ -197,7 +199,20 @@ async function main() {
         "content-type": "application/json",
         "x-genthub-runner-secret": runnerSecret,
       },
-      body: JSON.stringify({ goal, intent, paths, context, model, feedback: planErr || undefined }),
+      body: JSON.stringify({
+        goal,
+        intent,
+        paths,
+        context,
+        model,
+        feedback: planErr || undefined,
+        // Dispatch snapshot from the platform (SPEC §18.1) — undefined is
+        // fine, /plan defaults it to an empty block.
+        dispatch:
+          context || (Array.isArray(siblings) && siblings.length)
+            ? { context: context ?? "", siblings: siblings ?? [] }
+            : undefined,
+      }),
     });
     const body = await res.json().catch(() => ({}));
     if (res.ok && Array.isArray(body.files) && body.files.length > 0) {

@@ -98,6 +98,15 @@ export function runsService(env: Env) {
       return repo.update(id, { forkRepo });
     },
 
+    /**
+     * Audit pointer: which context snapshot the run was dispatched with
+     * (SPEC §18.1). The snapshot itself lives in the coordinator DO — D1
+     * stores only this id, so "what did this agent know?" stays answerable.
+     */
+    markContext(id: string, contextVersion: string) {
+      return repo.update(id, { contextVersion });
+    },
+
     markRunning(id: string) {
       return repo.update(id, { status: "running", startedAt: Date.now() });
     },

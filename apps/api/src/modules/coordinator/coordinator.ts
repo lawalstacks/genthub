@@ -3,7 +3,7 @@ import type { Intent, Lease, Scope } from "@genthub/contracts";
 import { canonicalScope, leaseDecision } from "@genthub/core";
 import { drizzle, type DrizzleSqliteDODatabase } from "drizzle-orm/durable-sqlite";
 import { and, asc, count, desc, eq, gt, lte, min, sql } from "drizzle-orm";
-import { coordinatorEvents, coordinatorSchema, counters, leases } from "./coordinator.schema";
+import { coordinatorEvents, contextRows, coordinatorSchema, counters, leases } from "./coordinator.schema";
 
 /**
  * RepoCoordinator — the heart of genthub's coordination layer (Phase 1).
@@ -54,6 +54,14 @@ export interface CoordinatorEvent {
   repoName: string | null;
   detail: unknown;
   createdAt: number;
+}
+
+/** One living-context row (SPEC §18.1) — coordinator DO memory, never D1. */
+export interface ContextRow {
+  key: string;
+  value: string;
+  updatedBy: string;
+  updatedAt: number;
 }
 
 /** Floor/ceiling for lease TTL so a client can neither hog nor thrash a region. */
@@ -121,6 +129,16 @@ export class RepoCoordinator extends DurableObject<Env> {
         repo_name TEXT,
         detail TEXT,
         created_at INTEGER NOT NULL
+      );
+    `);
+    // Living batch context (SPEC §18.1): origin, plan, decisions, lessons.
+    // Superseded in place — this is memory, not an audit log.
+    this.db.run(sql`
+      CREATE TABLE IF NOT EXISTS context (
+        key TEXT PRIMARY KEY,
+        value TEXT NOT NULL,
+        updated_by TEXT NOT NULL,
+        updated_at INTEGER NOT NULL
       );
     `);
   }
@@ -368,6 +386,60 @@ export class RepoCoordinator extends DurableObject<Env> {
       });
     });
     this.flush();
+  }
+
+  // -------------------------------------------------------------------------
+  // Living context (SPEC §18.1) — coordinator-owned memory, never D1.
+  // -------------------------------------------------------------------------
+
+  /**
+   * The current living-context rows for this repo (origin, plan, decisions,
+   * lessons). Dispatch snapshots these into the runner request; MCP's
+   * `genthub_show_context` reads the same rows — one context for everyone.
+   */
+  async currentContext(): Promise<ContextRow[]> {
+    return this.db
+      .select()
+      .from(contextRows)
+      .orderBy(asc(contextRows.key))
+      .all()
+      .map(rowToContext);
+  }
+
+  /**
+   * Upsert one context row: the coordinator supersedes stale entries as the
+   * batch evolves instead of appending forever. Emits `context.updated` on
+   * the live bus so the console shows context moving.
+   */
+  async upsertContext(input: {
+    key: string;
+    value: string;
+    updatedBy?: string;
+  }): Promise<ContextRow> {
+    const now = Date.now();
+    const updatedBy = input.updatedBy ?? "unknown";
+    const row = this.ctx.storage.transactionSync(() => {
+      this.db
+        .insert(contextRows)
+        .values({ key: input.key, value: input.value, updatedBy, updatedAt: now })
+        .onConflictDoUpdate({
+          target: contextRows.key,
+          set: { value: input.value, updatedBy, updatedAt: now },
+        })
+        .run();
+      this.record("context.updated", {
+        detail: { key: input.key, updatedBy },
+        now,
+      });
+      return this.db
+        .select()
+        .from(contextRows)
+        .where(eq(contextRows.key, input.key))
+        .get();
+    });
+    this.flush();
+    if (!row) throw new Error(`context row ${input.key} missing after upsert`);
+    return rowToContext(row);
   }
 
   // -------------------------------------------------------------------------
@@ -706,5 +778,14 @@ function rowToLease(row: typeof leases.$inferSelect): Lease {
     scope: JSON.parse(row.scope) as Scope,
     grantedAt: row.grantedAt,
     expiresAt: row.expiresAt,
+  };
+}
+
+function rowToContext(row: typeof contextRows.$inferSelect): ContextRow {
+  return {
+    key: row.key,
+    value: row.value,
+    updatedBy: row.updatedBy,
+    updatedAt: row.updatedAt,
   };
 }

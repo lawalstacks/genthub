@@ -7,6 +7,7 @@ import { coordinatorFor } from "../coordinator/coordinator.client";
 import { tasksRepository } from "../tasks/tasks.repository";
 import { settingsService } from "../settings/settings.service";
 import type { RunModelConfig } from "../settings/settings.validator";
+import { composeDispatch, type Sibling } from "./dispatch-context";
 import { runsService, type RunInput, type RunnerResponse } from "./runs.service";
 
 export interface RunParams {
@@ -28,6 +29,7 @@ export function buildRunnerRequest(
   },
   input: RunInput,
   model?: RunModelConfig,
+  dispatch?: { context: string; siblings: Sibling[] },
 ): {
   repo: string;
   fork?: string;
@@ -38,6 +40,10 @@ export function buildRunnerRequest(
   intent: string;
   targetRef: string;
   model?: RunModelConfig;
+  /** Shared batch context — coordinator DO memory snapshot (SPEC §18.1). */
+  context?: string;
+  /** Other lanes in this repo (ledger facts) — never do their work. */
+  siblings?: Sibling[];
 } {
   return {
     repo: run.repoName,
@@ -53,6 +59,9 @@ export function buildRunnerRequest(
     // The model instruction resolved from platform settings for THIS run —
     // the runner makes no provider choices of its own.
     model,
+    // P1 unit 3: the dispatch snapshot (same context for everyone).
+    context: dispatch?.context,
+    siblings: dispatch?.siblings,
   };
 }
 
@@ -90,6 +99,33 @@ export class RunWorkflow extends WorkflowEntrypoint<Env, RunParams> {
     });
 
     try {
+      // P1 unit 3 — snapshot + audit pointer. Living context comes from the
+      // coordinator DO (never D1), siblings are ledger facts; D1 records only
+      // runs.contextVersion. Enrichment, not a dependency: a snapshot failure
+      // is reported on the live bus and the run proceeds without it.
+      const dispatch = await step.do(
+        "context",
+        async (): Promise<{ context: string; siblings: Sibling[] } | null> => {
+          try {
+            const snap = await composeDispatch(
+              this.env,
+              { runId, repoName: run.repoName, taskId: run.taskId, goal: run.goal },
+              input,
+            );
+            await runs.markContext(runId, snap.version);
+            return { context: snap.context, siblings: snap.siblings };
+          } catch (error) {
+            const message = error instanceof Error ? error.message : String(error);
+            await coordinatorFor(this.env, run.repoName).recordActivity({
+              repoName: run.repoName,
+              type: "note",
+              message: `context snapshot skipped: ${message.slice(0, 200)}`,
+            });
+            return null;
+          }
+        },
+      );
+
       const response = (await step.do(
         "execute",
         {
@@ -107,7 +143,7 @@ export class RunWorkflow extends WorkflowEntrypoint<Env, RunParams> {
               "content-type": "application/json",
               "x-genthub-runner-secret": this.env.RUNNER_SECRET ?? "",
             },
-            body: JSON.stringify(buildRunnerRequest(run, input, model)),
+            body: JSON.stringify(buildRunnerRequest(run, input, model, dispatch ?? undefined)),
           });
           const body = (await res.json()) as RunnerResponse;
           if (!res.ok) {

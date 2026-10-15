@@ -1,4 +1,5 @@
 import type {
+  ContextRow,
   CoordinatorEvent,
   CoordinatorStats,
   GrantOutcome,
@@ -51,6 +52,10 @@ export interface CoordinatorClient {
   }): Promise<void>;
   /** Open the repo's live event feed (WebSocket upgrade or SSE fallback). */
   fetch(request: Request): Promise<Response>;
+  /** Current living-context rows (origin, plan, decisions, lessons) — DO memory, never D1. */
+  currentContext(): Promise<ContextRow[]>;
+  /** Upsert one context row; the coordinator supersedes stale entries in place. */
+  upsertContext(input: { key: string; value: string; updatedBy?: string }): Promise<ContextRow>;
 }
 
 /**
