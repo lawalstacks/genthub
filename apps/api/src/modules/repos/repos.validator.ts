@@ -38,6 +38,41 @@ export const RepoSummarySchema = z
 
 export const RepoListSchema = z.object({ repos: z.array(RepoSummarySchema) }).openapi("RepoList");
 
+/** One living-context row (coordinator DO memory — SPEC §18.1). Never D1. */
+export const ContextRowSchema = z
+  .object({
+    key: z.string(),
+    value: z.string(),
+    updatedBy: z.string(),
+    updatedAt: z.number(),
+  })
+  .openapi("ContextRow");
+
+/** Another lane in the repo — a ledger fact (goal/scope/status). */
+export const SiblingSchema = z
+  .object({
+    kind: z.enum(["change", "run"]),
+    id: z.string(),
+    agent: z.string(),
+    goal: z.string(),
+    status: z.string(),
+    scope: z.array(z.string()).optional(),
+  })
+  .openapi("Sibling");
+
+export const RepoContextSchema = z
+  .object({
+    repo: z.string(),
+    /** Content-addressed snapshot id — matches runs.context_version. */
+    version: z.string(),
+    /** The rendered block injected into runs at dispatch. */
+    context: z.string(),
+    /** Raw living-context rows (origin/plan/lessons) as stored in the DO. */
+    rows: z.array(ContextRowSchema),
+    siblings: z.array(SiblingSchema),
+  })
+  .openapi("RepoContext");
+
 export const RepoDeletedSchema = z
   .object({
     repo: z.string(),

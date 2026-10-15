@@ -1,5 +1,5 @@
-import { env as runtimeEnv } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
+import app from "../src/index";
 import { coordinatorFor } from "../src/modules/coordinator/coordinator.client";
 import {
   composeDispatch,
@@ -9,8 +9,9 @@ import {
   type Sibling,
 } from "../src/modules/runs/dispatch-context";
 import { buildRunnerRequest } from "../src/modules/runs/run.workflow";
+import { testEnv } from "./env";
 
-const testEnv = runtimeEnv as unknown as Env;
+const workerEnv = testEnv();
 
 const row = (key: string, value: string): ContextRow => ({
   key,
@@ -63,7 +64,7 @@ describe("dispatch context (P1 unit 3)", () => {
 
   it("stores living context in the coordinator DO and supersedes in place", async () => {
     const repo = "ctx-store-repo";
-    const coord = coordinatorFor(testEnv, repo);
+    const coord = coordinatorFor(workerEnv, repo);
 
     const saved = await coord.upsertContext({
       key: "origin",
@@ -92,13 +93,13 @@ describe("dispatch context (P1 unit 3)", () => {
       taskId: "task-ctx",
       goal: "ship the thing",
     };
-    const first = await composeDispatch(testEnv, args, { paths: ["src/a"], intent: "ship it" });
+    const first = await composeDispatch(workerEnv, args, { paths: ["src/a"], intent: "ship it" });
     expect(first.context).toContain('Batch origin: task task-ctx — "ship the thing".');
     expect(first.version).toMatch(/^v1:[0-9a-f]{12}$/);
 
     // Second dispatch must NOT reseed (one origin row per repo).
-    const again = await composeDispatch(testEnv, args, { paths: ["src/a"] });
-    const coord = coordinatorFor(testEnv, args.repoName);
+    const again = await composeDispatch(workerEnv, args, { paths: ["src/a"] });
+    const coord = coordinatorFor(workerEnv, args.repoName);
     const origins = (await coord.currentContext()).filter((r) => r.key === "origin");
     expect(origins).toHaveLength(1);
     expect(again.version).toBe(first.version);
@@ -124,5 +125,31 @@ describe("dispatch context (P1 unit 3)", () => {
     const without = buildRunnerRequest(run, { paths: ["src/api"] });
     expect(without.context).toBeUndefined();
     expect(without.siblings).toBeUndefined();
+  });
+
+  it("serves the same snapshot over GET /v1/repos/{repo}/context", async () => {
+    // genthub_show_context's backing endpoint (P1 unit 4): same rows, same
+    // version id the dispatch path writes to runs.context_version.
+    const coord = coordinatorFor(workerEnv, "ctx-api-repo");
+    await coord.upsertContext({
+      key: "origin",
+      value: "Origin: task z1 — the shared idea.",
+      updatedBy: "coordinator",
+    });
+
+    const res = await app.request("/v1/repos/ctx-api-repo/context", {}, workerEnv);
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      repo: string;
+      version: string;
+      context: string;
+      rows: ContextRow[];
+      siblings: Sibling[];
+    };
+    expect(body.repo).toBe("ctx-api-repo");
+    expect(body.version).toMatch(/^v1:[0-9a-f]{12}$/);
+    expect(body.context).toContain("Origin: task z1 — the shared idea.");
+    expect(body.rows.some((r) => r.key === "origin")).toBe(true);
+    expect(Array.isArray(body.siblings)).toBe(true);
   });
 });

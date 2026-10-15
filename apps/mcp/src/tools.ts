@@ -455,6 +455,16 @@ export function registerTools(server: McpServer, api: ApiClient): void {
   );
 
   server.registerTool(
+    "genthub_show_context",
+    {
+      description:
+        "Read the coordinator's context snapshot for a repo: living-context rows (origin/plan/lessons), the rendered block runs see at dispatch, ledger siblings (the other lanes: goal/scope/status), and the content-addressed version id. Same context for everyone — the anti-divergence read (SPEC §18.1).",
+      inputSchema: { repo: z.string() },
+    },
+    ({ repo }) => guard(() => api.request("GET", `/v1/repos/${id(repo)}/context`)),
+  );
+
+  server.registerTool(
     "genthub_list_events",
     {
       description: "The coordinator's decision log for a repo (lease.granted / lease.denied / …).",

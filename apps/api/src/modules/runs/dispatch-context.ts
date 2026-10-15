@@ -164,3 +164,23 @@ export async function composeDispatch(
     version: await contextVersion(rows, siblings),
   };
 }
+
+/**
+ * Read-side snapshot for `genthub_show_context` (P1 unit 4): the SAME rows +
+ * siblings + version a dispatched run sees — minus origin seeding, because a
+ * read never mutates the coordinator's memory.
+ */
+export async function readContext(
+  env: Env,
+  repo: string,
+): Promise<DispatchContext & { rows: ContextRow[] }> {
+  const coord = coordinatorFor(env, repo);
+  const rows = await coord.currentContext();
+  const siblings = await fetchSiblings(env, repo, "");
+  return {
+    context: renderDispatchContext(rows),
+    siblings,
+    rows,
+    version: await contextVersion(rows, siblings),
+  };
+}
