@@ -78,7 +78,7 @@ async function callThinker(
       conn: false,
       error: new AppError(
         503,
-        "the supervisor is not connected on this deployment — connect a Thinker in the Cothink panel, or set THINKER_URL + LEDGER_TOKEN on the API worker",
+        "The Thinker is not connected on this deployment yet. Add one in the Cothink panel, or set THINKER_URL and LEDGER_TOKEN on the API worker.",
         "supervisor_not_configured",
       ),
     };

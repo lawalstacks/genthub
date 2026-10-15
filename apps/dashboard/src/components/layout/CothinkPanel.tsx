@@ -19,6 +19,7 @@ import {
 } from "../../lib/api/queries";
 import { useLive } from "../../lib/live";
 import { useRepo } from "../../lib/repo-context";
+import { SkeletonLine } from "../ui/Skeleton";
 import type { CothinkSession, CothinkTurn } from "../../lib/api/types";
 
 /** Compact relative time for feed/chat rows ("12s", "4m", "2h"). */
@@ -30,11 +31,18 @@ function ago(ts: number): string {
   return `${Math.floor(s / 86400)}d`;
 }
 
-/** Verdict = the supervisor's decision, on the one accent. Everything else stays neutral. */
-const KIND_STYLE: Record<string, string> = {
+/** Note styles: the decision sits on the one accent, everything else stays neutral. */
+const NOTE_STYLE: Record<string, string> = {
   "supervisor.verdict": "border-[#ff5e1f]/40 bg-[#ff5e1f]/10 text-[#ff5e1f]",
   "supervisor.warning": "border-kumo-warning/40 bg-kumo-warning/10 text-kumo-warning",
-  "supervisor.note": "border-kumo-hairline bg-kumo-subtle/10 text-kumo-subtle",
+  "supervisor.note": "border-kumo-hairline bg-kumo-fill text-kumo-subtle",
+};
+
+/** Plain-language labels for note kinds (no internal terms on screen). */
+const NOTE_LABEL: Record<string, string> = {
+  verdict: "decision",
+  warning: "warning",
+  note: "note",
 };
 
 /**
@@ -55,15 +63,15 @@ export function CothinkToggle({
       variant="ghost"
       size="sm"
       icon={BrainIcon}
-      aria-label="Cothink — chat with the platform supervisor"
+      aria-label="Cothink chat"
       aria-expanded={open}
-      title="Cothink — chat with the Thinker; see its verdicts"
+      title="Chat with the Thinker and follow its notes"
       onClick={onToggle}
       className={open ? "text-kumo-brand" : undefined}
     >
       <span className="hidden lg:inline">Cothink</span>
       {!connected && settings.data ? (
-        <span className="ml-1 inline-flex size-1.5 rounded-full bg-kumo-subtle" aria-hidden />
+        <span className="ml-1 inline-flex size-1.5 rounded-full bg-kumo-control" aria-hidden />
       ) : null}
     </Button>
   );
@@ -74,14 +82,15 @@ export function CothinkToggle({
  *
  * - Layout: takes its own column on desktop while the main view animates to
  *   its remaining width; full-width sheet below 768px. Lives in AppShell, so
- *   it persists across routes.
+ *   it persists across routes. Background is `bg-kumo-base` — a solid Kumo
+ *   token (`kumo-surface` does not exist and rendered transparent).
  * - Sessions: "New session" starts a blank thread; the history list switches
- *   between past threads — each replays its durable transcript from the
+ *   between past threads, each replaying its durable transcript from the
  *   Thinker. Sessions are per signed-in person.
- * - Not connected: the column shows the connect card — Thinker URL + bridge
- *   token saved to settings, live immediately, nothing to redeploy.
- * - Feed: the supervisor's ledger voice — supervisor.* verdicts/notes for the
- *   selected repo, live via the repo stream's cache invalidation.
+ * - Not connected: the column shows the connect card (URL + token → saved to
+ *   settings) plus a "Request setup" email button for deployments with no
+ *   Thinker available at all.
+ * - Copy rule: plain language only. No internal names, no em dashes.
  */
 export function CothinkPanel({
   open,
@@ -93,7 +102,7 @@ export function CothinkPanel({
   signedIn: boolean;
 }) {
   const { repo } = useRepo();
-  const { setAutoRefresh } = useLive();
+  const { autoRefresh, setAutoRefresh } = useLive();
   const queryClient = useQueryClient();
 
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -120,6 +129,7 @@ export function CothinkPanel({
 
   const history = useCothinkHistory(open && connected && signedIn, activeId ?? undefined);
   const feed = useSupervisorFeed(repo, 20);
+  const notes = feed.data ?? [];
 
   // Seed the transcript from durable history whenever the active thread
   // changes; after a local send (dirty), keep the local turns in place.
@@ -183,9 +193,9 @@ export function CothinkPanel({
         { role: "user", text: message, at: Date.now() },
         { role: "thinker", text: reply, at: Date.now() },
       ]);
-      // First message titled the thread; recency moved — refresh the list.
+      // First message named the thread; recency moved. Refresh the list.
       void queryClient.invalidateQueries({ queryKey: queryKeys.cothinkSessions });
-      // The Thinker likely posted verdicts while answering — pull them in.
+      // The Thinker likely posted notes while answering.
       if (repo) void queryClient.invalidateQueries({ queryKey: queryKeys.supervisor(repo) });
     } catch (err) {
       dirty.current = true;
@@ -194,7 +204,7 @@ export function CothinkPanel({
         { role: "user", text: message, at: Date.now() },
         {
           role: "thinker",
-          text: `The Thinker could not be reached: ${err instanceof Error ? err.message : String(err)}`,
+          text: `Could not reach the Thinker: ${err instanceof Error ? err.message : String(err)}`,
           at: Date.now(),
         },
       ]);
@@ -210,14 +220,14 @@ export function CothinkPanel({
         open ? "w-full md:w-[400px]" : "invisible w-0 max-md:hidden"
       }`}
     >
-      <div className="flex h-full w-full flex-col border-l border-kumo-hairline bg-kumo-surface md:w-[400px]">
+      <div className="flex h-full w-full flex-col border-l border-kumo-hairline bg-kumo-base md:w-[400px]">
         {/* Column header: thread title + session controls + close. */}
         <div className="flex h-11 shrink-0 items-center gap-1.5 border-b border-kumo-hairline px-2.5">
           <span className="text-[10px] font-semibold uppercase tracking-wide text-kumo-subtle">
             Cothink
           </span>
           {activeTitle && signedIn && connected ? (
-            <span className="min-w-0 truncate text-xs text-kumo-default">— {activeTitle}</span>
+            <span className="min-w-0 truncate text-xs text-kumo-default">{activeTitle}</span>
           ) : null}
           <div className="ml-auto flex shrink-0 items-center gap-0.5">
             <Button
@@ -244,7 +254,7 @@ export function CothinkPanel({
               variant="ghost"
               size="sm"
               icon={XIcon}
-              aria-label="Close cothink"
+              aria-label="Close"
               title="Close"
               onClick={onClose}
             />
@@ -252,11 +262,15 @@ export function CothinkPanel({
         </div>
 
         {!signedIn ? (
-          <p className="flex-1 items-center justify-center px-6 text-center text-xs text-kumo-subtle flex">
-            Sign in to talk to the Thinker — each person keeps their own sessions.
+          <p className="flex flex-1 items-center justify-center px-6 text-center text-xs text-kumo-subtle">
+            Sign in to talk to the Thinker. Your sessions are private to you.
           </p>
         ) : settings.isLoading ? (
-          <p className="px-3 py-6 text-center text-xs text-kumo-subtle">checking the supervisor…</p>
+          <div className="space-y-2.5 p-3" aria-hidden>
+            <SkeletonLine width={65} height={12} />
+            <SkeletonLine width={85} height={12} />
+            <SkeletonLine width={45} height={12} />
+          </div>
         ) : !connected ? (
           <ConnectCard
             onConnected={() => {
@@ -267,11 +281,13 @@ export function CothinkPanel({
             }}
           />
         ) : showSessions ? (
-          /* Session history — switch threads; each replays its own transcript. */
+          /* Session history: switch threads, each with its own saved chat. */
           <div className="flex-1 overflow-y-auto space-y-1.5 p-2">
-            {sessions.length === 0 ? (
+            {sessionsQuery.isLoading ? (
+              <SessionRowsSkeleton />
+            ) : sessions.length === 0 ? (
               <p className="px-2 py-6 text-center text-xs text-kumo-subtle">
-                No sessions yet — start one and the Thinker remembers it separately.
+                No sessions yet. Start one and it will be saved here.
               </p>
             ) : (
               sessions.map((s) => (
@@ -285,15 +301,13 @@ export function CothinkPanel({
                   className={`w-full rounded-md border px-2.5 py-2 text-left transition-colors ${
                     s.id === activeId
                       ? "border-[#ff5e1f]/40 bg-[#ff5e1f]/8"
-                      : "border-kumo-hairline hover:bg-kumo-subtle/10"
+                      : "border-kumo-hairline hover:bg-kumo-fill"
                   }`}
                 >
                   <span className="block truncate text-xs text-kumo-strong">
                     {s.title || "Untitled session"}
                   </span>
-                  <span className="text-[10px] text-kumo-subtle">
-                    updated {ago(s.updatedAt)} ago
-                  </span>
+                  <span className="text-[10px] text-kumo-subtle">updated {ago(s.updatedAt)} ago</span>
                 </button>
               ))
             )}
@@ -301,14 +315,14 @@ export function CothinkPanel({
         ) : (
           <>
             {/* Transcript */}
-            <div className="max-h-none flex-1 overflow-y-auto space-y-2 p-3">
-              {sessionsQuery.isLoading ? (
-                <p className="py-4 text-center text-xs text-kumo-subtle">loading sessions…</p>
+            <div className="min-h-0 flex-1 overflow-y-auto space-y-2 p-3">
+              {sessionsQuery.isLoading || history.isLoading ? (
+                <TranscriptSkeleton />
               ) : sessions.length === 0 ? (
                 <div className="py-6 text-center">
                   <p className="text-xs text-kumo-subtle">
-                    Start a session — every thread with the Thinker is kept separately and
-                    durably.
+                    Create a session to chat with the Thinker. Each conversation is saved
+                    separately.
                   </p>
                   <Button
                     variant="primary"
@@ -323,9 +337,8 @@ export function CothinkPanel({
                 </div>
               ) : turns.length === 0 && !thinking ? (
                 <p className="py-4 text-center text-xs text-kumo-subtle">
-                  {history.isLoading
-                    ? "loading this session…"
-                    : "Say something — the Thinker reads the whole ledger and remembers this thread."}
+                  Send a message to start. Everything you write here is saved, so you can pick up
+                  this conversation anytime.
                 </p>
               ) : (
                 turns.map((t, i) => (
@@ -336,7 +349,7 @@ export function CothinkPanel({
                     <p
                       className={`mt-0.5 whitespace-pre-wrap break-words rounded-md px-2.5 py-1.5 text-xs ${
                         t.role === "user"
-                          ? "inline-block bg-kumo-subtle/20 text-kumo-strong"
+                          ? "inline-block bg-kumo-fill text-kumo-strong"
                           : "inline-block border border-[#ff5e1f]/20 bg-[#ff5e1f]/8 text-kumo-default"
                       }`}
                     >
@@ -347,7 +360,7 @@ export function CothinkPanel({
               )}
               {thinking ? (
                 <p className="animate-pulse text-[10px] text-kumo-subtle">
-                  the Thinker is thinking…
+                  The Thinker is thinking…
                 </p>
               ) : null}
             </div>
@@ -363,7 +376,9 @@ export function CothinkPanel({
                     void send();
                   }
                 }}
-                placeholder={activeId ? "Ask the Thinker…" : "Ask the Thinker… (starts a session)"}
+                placeholder={
+                  activeId ? "Message the Thinker…" : "Message the Thinker (creates a session)…"
+                }
                 aria-label="Message the Thinker"
                 className="min-w-0 flex-1 rounded-md border border-kumo-hairline bg-transparent px-2.5 py-1.5 text-xs text-kumo-strong outline-none focus:border-[#ff5e1f]/50"
               />
@@ -378,27 +393,27 @@ export function CothinkPanel({
               />
             </div>
 
-            {/* Feed — the supervisor's half: verdicts already in the ledger. */}
+            {/* Notes: what the Thinker has shared about the selected workspace. */}
             <div className="shrink-0 border-t border-kumo-hairline">
               <div className="flex items-center justify-between px-3 py-1.5">
                 <span className="text-[10px] font-semibold uppercase tracking-wide text-kumo-subtle">
-                  Ledger verdicts
+                  Thinker notes
                 </span>
-                <span className="text-[10px] text-kumo-subtle">
-                  {settings.data?.source === "env" ? "own thinker" : "hosted"} · {repo ?? "—"}
-                </span>
+                {repo ? <span className="truncate text-[10px] text-kumo-subtle">{repo}</span> : null}
               </div>
               <div className="max-h-40 overflow-y-auto space-y-1.5 px-2 pb-2">
-                {(feed.data ?? []).length === 0 ? (
+                {feed.isLoading ? (
+                  <NotesSkeleton />
+                ) : notes.length === 0 ? (
                   <p className="px-1 py-3 text-center text-[11px] text-kumo-subtle">
-                    No verdicts yet — the Thinker posts here when it steers the fleet.
+                    No notes yet. The Thinker adds one here whenever it has something to share.
                   </p>
                 ) : (
-                  (feed.data ?? []).map((e) => (
+                  notes.map((e) => (
                     <div key={e.id} className="rounded-md border border-kumo-hairline px-2.5 py-1.5">
                       <div className="flex items-center gap-2">
-                        <Badge className={`border ${KIND_STYLE[e.type] ?? KIND_STYLE["supervisor.note"]}`}>
-                          {e.type.replace("supervisor.", "")}
+                        <Badge className={`border ${NOTE_STYLE[e.type] ?? NOTE_STYLE["supervisor.note"]}`}>
+                          {NOTE_LABEL[e.type.replace("supervisor.", "")] ?? "note"}
                         </Badge>
                         <span className="ml-auto text-[10px] text-kumo-subtle">{ago(e.createdAt)}</span>
                       </div>
@@ -411,14 +426,19 @@ export function CothinkPanel({
                   ))
                 )}
               </div>
-              {/* Live updates: the repo stream pushes verdicts; make sure polling is on. */}
-              <button
-                type="button"
-                className="w-full border-t border-kumo-hairline px-3 py-1.5 text-left text-[10px] text-kumo-subtle hover:text-kumo-default"
-                onClick={() => setAutoRefresh(true)}
-              >
-                verdicts stream in live · updates paused? click to resume
-              </button>
+              {autoRefresh ? (
+                <p className="border-t border-kumo-hairline px-3 py-1.5 text-[10px] text-kumo-subtle">
+                  Live updates are on.
+                </p>
+              ) : (
+                <button
+                  type="button"
+                  className="w-full border-t border-kumo-hairline px-3 py-1.5 text-left text-[10px] text-kumo-subtle hover:text-kumo-default"
+                  onClick={() => setAutoRefresh(true)}
+                >
+                  Live updates are paused. Turn them on.
+                </button>
+              )}
             </div>
           </>
         )}
@@ -427,11 +447,66 @@ export function CothinkPanel({
   );
 }
 
+/** Placeholder rows for the session list (existing SkeletonLine primitive). */
+function SessionRowsSkeleton() {
+  return (
+    <div className="space-y-1.5" aria-hidden>
+      {[0, 1, 2].map((i) => (
+        <div key={i} className="rounded-md border border-kumo-hairline px-2.5 py-2">
+          <SkeletonLine width={i % 2 ? 75 : 55} height={10} />
+          <div className="mt-1.5">
+            <SkeletonLine width={35} height={8} />
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** Placeholder shaped like the chat transcript (left/right bubbles). */
+function TranscriptSkeleton() {
+  return (
+    <div className="space-y-3" aria-hidden>
+      <div className="flex justify-end">
+        <div className="w-[55%]">
+          <SkeletonLine width={100} height={38} className="rounded-md" />
+        </div>
+      </div>
+      <div className="flex justify-start">
+        <div className="w-[80%]">
+          <SkeletonLine width={100} height={46} className="rounded-md" />
+        </div>
+      </div>
+      <div className="flex justify-start">
+        <div className="w-[65%]">
+          <SkeletonLine width={100} height={30} className="rounded-md" />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** Placeholder shaped like note cards. */
+function NotesSkeleton() {
+  return (
+    <div className="space-y-1.5" aria-hidden>
+      {[0, 1].map((i) => (
+        <div key={i} className="rounded-md border border-kumo-hairline px-2.5 py-1.5">
+          <SkeletonLine width={30} height={10} />
+          <div className="mt-1.5">
+            <SkeletonLine width={i ? 85 : 65} height={10} />
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 /**
  * Shown when no Thinker is connected. Self-hosters can't deploy the Thinker
- * themselves (it ships with the platform, not the public repo), so the
- * path is: paste a Thinker Worker URL + the bridge token it shares —
- * saved to settings, live immediately, no redeploy.
+ * themselves (it ships with the platform, not the public repo), so there are
+ * two ways forward: connect a hosted Thinker (URL + token, saved to settings,
+ * live immediately), or request a setup by email.
  */
 function ConnectCard({ onConnected }: { onConnected: () => void }) {
   const [url, setUrl] = useState("");
@@ -449,29 +524,38 @@ function ConnectCard({ onConnected }: { onConnected: () => void }) {
     onError: (err: Error) => setError(err.message),
   });
 
+  const requestHref =
+    "mailto:hello@genthub.miiglu.com" +
+    "?subject=" +
+    encodeURIComponent("Cothink setup request") +
+    "&body=" +
+    encodeURIComponent(
+      "Hi Genthub team,\n\nI'd like help connecting a Thinker to my deployment.\n\nWorkspace URL: \n",
+    );
+
   return (
     <div className="flex-1 space-y-2 overflow-y-auto p-3">
       <div className="flex items-center gap-2">
         <PlugsIcon size={14} className="text-[#ff5e1f]" weight="fill" />
-        <span className="text-xs font-semibold text-kumo-strong">The Thinker isn't connected here</span>
+        <span className="text-xs font-semibold text-kumo-strong">Chat isn't set up yet</span>
       </div>
       <p className="text-[11px] leading-snug text-kumo-subtle">
-        Connect one with its Worker URL and the bridge token it shares — the panel goes live
-        immediately, nothing to redeploy.
+        Have a Thinker? Add its address and access token below and chatting starts working right
+        away. Nothing needs to be reinstalled.
       </p>
       <input
         value={url}
         onChange={(e) => setUrl(e.target.value)}
         placeholder="https://genthub-thinker.example.workers.dev"
-        aria-label="Thinker Worker URL"
+        aria-label="Thinker address"
         className="w-full rounded-md border border-kumo-hairline bg-transparent px-2.5 py-1.5 text-xs text-kumo-strong outline-none focus:border-[#ff5e1f]/50"
       />
       <input
         value={token}
         onChange={(e) => setToken(e.target.value)}
         type="password"
-        placeholder="bridge token (LEDGER_TOKEN)"
-        aria-label="Bridge token"
+        placeholder="access token (LEDGER_TOKEN)"
+        aria-label="Access token"
         className="w-full rounded-md border border-kumo-hairline bg-transparent px-2.5 py-1.5 text-xs text-kumo-strong outline-none focus:border-[#ff5e1f]/50"
       />
       {error ? <p className="text-[11px] text-kumo-warning">{error}</p> : null}
@@ -485,6 +569,17 @@ function ConnectCard({ onConnected }: { onConnected: () => void }) {
       >
         Connect
       </Button>
+
+      {/* No Thinker available here at all? Request one by email. */}
+      <a
+        href={requestHref}
+        className="mt-1 flex w-full items-center justify-center rounded-md border border-kumo-hairline px-2.5 py-1.5 text-xs text-kumo-strong transition-colors hover:bg-kumo-fill"
+      >
+        Request setup by email
+      </a>
+      <p className="text-[10px] leading-snug text-kumo-subtle">
+        No Thinker yet? Send us a note at hello@genthub.miiglu.com and we'll help you get set up.
+      </p>
     </div>
   );
 }
