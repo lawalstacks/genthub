@@ -3,6 +3,9 @@ import {
   type WorkflowEvent,
   type WorkflowStep,
 } from "cloudflare:workers";
+import { drizzle } from "drizzle-orm/d1";
+import { and, eq, notInArray } from "drizzle-orm";
+import { changes } from "../../db/schema";
 import { coordinatorFor } from "../coordinator/coordinator.client";
 import { tasksRepository } from "../tasks/tasks.repository";
 import { settingsService } from "../settings/settings.service";
@@ -54,6 +57,65 @@ export function buildRunnerRequest(
     // the runner makes no provider choices of its own.
     model,
   };
+}
+
+/**
+ * P1.5 — never strand a lease.
+ *
+ * A run that ends without merging owns an exclusive lease; leaving it held
+ * until the TTL reclaimed it (or manual cleanup) taxed concurrency — failed
+ * runs kept scopes blocked. The workflow is the backstop: whatever the
+ * harness did (or failed to do) before dying, resolve the run's change and
+ * release its lease. `release` is idempotent — already-free is a no-op.
+ *
+ * Resolution order: the changeId the runner reported (finish path), the
+ * fork binding (fork-per-run: one change per fork), then the per-run agent
+ * identity (shared-repo flow: one agent credential per run).
+ */
+export async function releaseRunLease(
+  env: Env,
+  run: {
+    id: string;
+    taskId: string;
+    repoName: string;
+    agentId: string | null;
+    forkRepo: string | null;
+    changeId: string | null;
+  },
+): Promise<string | null> {
+  const db = drizzle(env.DB);
+  let changeId = run.changeId;
+  if (!changeId && run.forkRepo) {
+    const rows = await db
+      .select({ id: changes.id })
+      .from(changes)
+      .where(
+        and(
+          eq(changes.taskId, run.taskId),
+          eq(changes.forkRepo, run.forkRepo),
+          notInArray(changes.status, ["merged", "cancelled"]),
+        ),
+      )
+      .limit(1);
+    changeId = rows[0]?.id ?? null;
+  }
+  if (!changeId && run.agentId) {
+    const rows = await db
+      .select({ id: changes.id })
+      .from(changes)
+      .where(
+        and(
+          eq(changes.taskId, run.taskId),
+          eq(changes.agentId, run.agentId),
+          notInArray(changes.status, ["merged", "cancelled"]),
+        ),
+      )
+      .limit(1);
+    changeId = rows[0]?.id ?? null;
+  }
+  if (!changeId) return null;
+  const released = await coordinatorFor(env, run.repoName).release(changeId);
+  return released ? changeId : null;
 }
 
 /**
@@ -123,6 +185,9 @@ export class RunWorkflow extends WorkflowEntrypoint<Env, RunParams> {
         await tasks.update(run.taskId, {
           status: status === "done" ? "done" : status === "blocked" ? "blocked" : "failed",
         });
+        // P1.5 backstop — terminal state, guaranteed lease-free (no-op when
+        // the happy path already released it).
+        const releasedLease = await releaseRunLease(this.env, run);
         await coordinatorFor(this.env, run.repoName).recordRun({
           type: "run.finished",
           repoName: run.repoName,
@@ -133,6 +198,7 @@ export class RunWorkflow extends WorkflowEntrypoint<Env, RunParams> {
             changeId: response.result?.changeId ?? null,
             head: response.result?.head ?? null,
             merge: response.result?.merge ?? null,
+            releasedLease,
           },
         });
       });
@@ -143,12 +209,15 @@ export class RunWorkflow extends WorkflowEntrypoint<Env, RunParams> {
       await step.do("fail", async () => {
         await runs.markFailed(runId, message);
         await tasks.update(run.taskId, { status: "failed" });
+        // P1.5 backstop — a crashed/failed run must not hold its scope until
+        // the TTL. Resolve the change (fork/agent) and free the lease now.
+        const releasedLease = await releaseRunLease(this.env, run);
         await coordinatorFor(this.env, run.repoName).recordRun({
           type: "run.failed",
           repoName: run.repoName,
           runId,
           taskId: run.taskId,
-          detail: { error: message.slice(0, 400) },
+          detail: { error: message.slice(0, 400), releasedLease },
         });
       });
       throw error;
