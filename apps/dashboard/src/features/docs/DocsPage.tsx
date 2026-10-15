@@ -493,8 +493,8 @@ genthub_list_runs       genthub_get_run          # watch; re-dispatch on failure
               </span>
             </div>
             <p className="mt-4 text-sm leading-relaxed text-kumo-default">
-              Four workers, one D1 database, one Durable Object. Reproduce the production setup
-              below. The project is MIT-licensed and public on GitHub.
+              Three workers, provisioned from one command — or step by step below. The project
+              is MIT-licensed and public on GitHub.
             </p>
 
             <div className="mt-4 flex flex-col gap-4">
@@ -506,12 +506,32 @@ genthub_list_runs       genthub_get_run          # watch; re-dispatch on failure
                 <CodeBlock title="bash">{`git clone https://github.com/lawalstacks/genthub && cd genthub
 pnpm install
 cp apps/api/.dev.vars.example apps/api/.dev.vars   # local dev only`}</CodeBlock>
+                <p className="text-xs text-kumo-subtle">
+                  Prefer one command? <span className="font-mono">./setup.sh</span> does steps
+                  2–5 for you: creates the D1 database and the queue, applies migrations,
+                  deploys all three workers, sets any missing secrets, and prints your console
+                  URL, admin token, and MCP config.
+                </p>
               </div>
 
               <div className="flex flex-col gap-2">
                 <p className="flex items-center gap-2 text-sm font-semibold text-kumo-strong">
                   <span className="flex size-5 items-center justify-center rounded-full bg-kumo-brand/10 text-xs text-kumo-brand">2</span>
-                  Create the database and apply the schema
+                  Provision D1 and the run queue
+                </p>
+                <CodeBlock title="bash">{`wrangler d1 create genthub-db          # paste the id into apps/api/wrangler.jsonc
+wrangler queues create genthub-runs   # dispatch admission / backpressure`}</CodeBlock>
+                <p className="text-xs text-kumo-subtle">
+                  The queue carries admitted managed runs from dispatch to execution; the
+                  consumer in <span className="font-mono">wrangler.jsonc</span> pulls one run
+                  at a time with three retries.
+                </p>
+              </div>
+
+              <div className="flex flex-col gap-2">
+                <p className="flex items-center gap-2 text-sm font-semibold text-kumo-strong">
+                  <span className="flex size-5 items-center justify-center rounded-full bg-kumo-brand/10 text-xs text-kumo-brand">3</span>
+                  Apply the schema
                 </p>
                 <CodeBlock title="bash">{`pnpm -C apps/api db:generate   # only after changing the Drizzle schema
 pnpm -C apps/api db:apply:remote`}</CodeBlock>
@@ -519,7 +539,7 @@ pnpm -C apps/api db:apply:remote`}</CodeBlock>
 
               <div className="flex flex-col gap-2">
                 <p className="flex items-center gap-2 text-sm font-semibold text-kumo-strong">
-                  <span className="flex size-5 items-center justify-center rounded-full bg-kumo-brand/10 text-xs text-kumo-brand">3</span>
+                  <span className="flex size-5 items-center justify-center rounded-full bg-kumo-brand/10 text-xs text-kumo-brand">4</span>
                   Set secrets
                 </p>
                 <CodeBlock title="bash">{`# api (control plane)
@@ -529,30 +549,64 @@ wrangler secret put SESSION_SECRET     # signs session + OAuth-state cookies
 # runner (managed runs) — same secret from apps/runner
 cd apps/runner && wrangler secret put RUNNER_SECRET && cd ../..`}</CodeBlock>
                 <p className="text-xs text-kumo-subtle">
-                  Magic-link email works out of the box via Cloudflare&apos;s MailChannels
-                  integration — no EMAIL_FROM needed unless you want a custom sender.
+                  Optional: <span className="font-mono">EMAIL_FROM</span> for a custom magic-link
+                  sender (defaults to Cloudflare&apos;s MailChannels, zero config), GitHub OAuth
+                  app credentials for sign-in with GitHub, and a BYOK model endpoint in the
+                  console&apos;s Settings — without one, planning falls back to Workers AI.
                 </p>
               </div>
 
               <div className="flex flex-col gap-2">
                 <p className="flex items-center gap-2 text-sm font-semibold text-kumo-strong">
-                  <span className="flex size-5 items-center justify-center rounded-full bg-kumo-brand/10 text-xs text-kumo-brand">4</span>
+                  <span className="flex size-5 items-center justify-center rounded-full bg-kumo-brand/10 text-xs text-kumo-brand">5</span>
                   Deploy
                 </p>
                 <CodeBlock title="bash">{`pnpm -C apps/api deploy      # API + dashboard SPA (one worker)
 pnpm -C apps/runner deploy   # managed-run sandbox driver
 pnpm -C apps/mcp deploy      # MCP server for agents`}</CodeBlock>
                 <p className="text-xs text-kumo-subtle">
-                  The API worker serves the dashboard bundle from the same deployment — no
-                  separate Pages project, no CDN config.
+                  Each deploy provisions what its config declares — no console clicking
+                  required:
                 </p>
+                <div className="mt-1 flex flex-col gap-1.5 rounded-lg border border-kumo-hairline bg-kumo-base p-3 text-xs text-kumo-default">
+                  <span className="flex items-start gap-2">
+                    <CubeIcon size={13} className="mt-0.5 shrink-0 text-kumo-brand" />
+                    <span><span className="font-mono">API deploy</span> creates the{" "}
+                    <strong>RepoCoordinator</strong> Durable Object (the per-repo lease
+                    authority, SQLite-backed), registers both <strong>Workflows</strong> —
+                    <span className="font-mono"> genthub-run-workflow</span> (durable per-run
+                    execution with retries) and <span className="font-mono">genthub-review-workflow</span> —
+                    and the <strong>Artifacts</strong> git namespace (implicit on first repo).
+                    The dashboard ships as Static Assets on this worker.</span>
+                  </span>
+                  <span className="flex items-start gap-2">
+                    <CubeIcon size={13} className="mt-0.5 shrink-0 text-kumo-brand" />
+                    <span><span className="font-mono">Runner deploy</span> builds the{" "}
+                    <strong>sandbox container image</strong> from its Dockerfile into the
+                    Cloudflare registry and binds it to the <strong>RunnerSandbox</strong>{" "}
+                    Durable Object (one container per run), plus{" "}
+                    <span className="font-mono">worker_loaders</span> (Code Mode&apos;s isolated
+                    executor) and Workers AI.</span>
+                  </span>
+                  <span className="flex items-start gap-2">
+                    <CubeIcon size={13} className="mt-0.5 shrink-0 text-kumo-brand" />
+                    <span>The <span className="font-mono">cf.artifacts.repo.pushed</span>{" "}
+                    event trigger is declared in <span className="font-mono">wrangler.jsonc</span>{" "}
+                    and activates on deploy: every push to any repo in the namespace starts one
+                    review-Workflow instance — no per-repo wiring.</span>
+                  </span>
+                </div>
               </div>
             </div>
 
             <div className="mt-5 flex flex-col gap-2 rounded-lg border border-kumo-hairline bg-kumo-base p-4 text-sm text-kumo-default">
               <span className="flex items-center gap-2">
-                <KeyIcon size={15} className="text-kumo-brand" /> D1: migrations applied via
-                db:apply:remote
+                <KeyIcon size={15} className="text-kumo-brand" /> D1 + queue + migrations:
+                created by setup.sh, or steps 2–3
+              </span>
+              <span className="flex items-center gap-2">
+                <CubeIcon size={15} className="text-kumo-brand" /> Workflows, Durable Objects,
+                Artifacts, container image, event trigger: created by each worker&apos;s deploy
               </span>
               <span className="flex items-center gap-2">
                 <CubeIcon size={15} className="text-kumo-brand" /> Magic-link email: Cloudflare
