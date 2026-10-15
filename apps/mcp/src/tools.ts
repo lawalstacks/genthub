@@ -366,7 +366,8 @@ export function registerTools(server: McpServer, api: ApiClient): void {
   server.registerTool(
     "genthub_promote_change",
     {
-      description: "Merge a change to a ref (default main). Only a change that passed review may merge.",
+      description:
+        "Record a merge that already landed on a ref (default main): the caller does the actual git merge (fetch the change branch, merge into the ref, push with the lease token), then calls this so the ledger reflects it. Only a change that passed review may be recorded.",
       inputSchema: { changeId: z.string(), mergeCommit: z.string(), ref: z.string().optional() },
     },
     ({ changeId, mergeCommit, ref }) => {

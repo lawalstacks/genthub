@@ -24,7 +24,10 @@ what you intend to change, take a scoped lease, do the work, and hand it back.**
 5. push               →  the server verifies your diff is inside your scope
 6. authorize          →  genthub_authorize_merge — trust + review checked
                           BEFORE the target ref is touched (refusal = do not merge)
-7. promote            →  merge to the target ref, then record it (review-gated)
+7. merge + record      →  you do the git merge into the target ref with your
+                          lease token, then genthub_promote_change records it
+                          (promote does not run git itself; dispatch sandboxes
+                          do the merge step for you)
 8. done               →  mark the task done; the lease is released
 ```
 
