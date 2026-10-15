@@ -23,3 +23,5 @@ wrangler-state.json
 README.md
 DEMO.md
 ROADMAP.md
+# …except the published CLI package's own README, which npm ships
+!packages/cli/README.md

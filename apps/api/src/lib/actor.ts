@@ -2,32 +2,51 @@ import type { Context, Next } from "hono";
 import { getCookie } from "hono/cookie";
 import { AppError } from "./errors";
 import { timingSafeEqual } from "./auth";
+import { isAgentToken, parseAgentToken, verifyAgentSecret } from "./agent-auth";
 import { SESSION_COOKIE, verifySessionCookie } from "./session";
 import { authRepository } from "../modules/auth/auth.repository";
+import { agentsRepository } from "../modules/agents/agents.repository";
+import { parseStringArray } from "./json";
 
 /**
- * Actor identity for mutations. Two ways in, both funneled to a single shape:
+ * Actor identity for mutations. Three ways in, all funneled to a single shape:
  * - Bearer `ADMIN_TOKEN` (break-glass; kept for CLI/scripts/tests)
+ * - Bearer `agt_…` agent token (a non-human runner acting under its own identity)
  * - A verified `gh_session` cookie (human sign-in via magic link / GitHub)
  *
  * Seed #4: every mutation reads `c.get("actor")` from this one accessor, so a
  * later `getTenant(c)` is a one-liner change in the same place.
  */
-export type Actor = { kind: "admin" } | { kind: "user"; user: { id: string; email: string; handle: string; createdAt: number } };
+export type Actor =
+  | { kind: "admin" }
+  | { kind: "user"; user: { id: string; email: string; handle: string; createdAt: number } }
+  | {
+      kind: "agent";
+      agent: {
+        id: string;
+        name: string;
+        trustTier: number;
+        /** Lane the agent's credential is permitted to act in. Empty = whole repo. */
+        allowedScopes: string[];
+      };
+    };
 
 /** Seed #2: derive the authorship stamp from the current actor (null for admin/scripts). */
 export function createdByOf(actor: Actor | undefined): string | undefined {
-  return actor?.kind === "user" ? actor.user.id : undefined;
+  if (actor?.kind === "user") return actor.user.id;
+  if (actor?.kind === "agent") return actor.agent.id;
+  return undefined;
 }
 
-/** Ownership rule: admins can do anything; users only mutate rows they created. */
+/** Ownership rule: admins can do anything; users/agents only mutate rows they created. */
 export function isOwner(
   actor: Actor | undefined,
   createdBy: string | null | undefined,
 ): boolean {
-  return (
-    actor?.kind === "admin" || (actor?.kind === "user" && createdBy === actor.user.id)
-  );
+  if (actor?.kind === "admin") return true;
+  if (actor?.kind === "user") return createdBy === actor.user.id;
+  if (actor?.kind === "agent") return createdBy === actor.agent.id;
+  return false;
 }
 
 /** Throws 403 unless the actor owns the resource (or is admin). */
@@ -48,16 +67,39 @@ export async function resolveActor(c: AuthContext): Promise<Actor> {
   const authz = c.req.header("authorization");
   if (authz) {
     const [scheme, token] = authz.split(" ");
-    if (scheme === "Bearer" && token && c.env.ADMIN_TOKEN && timingSafeEqual(token, c.env.ADMIN_TOKEN)) {
-      return { kind: "admin" };
+    if (scheme === "Bearer" && token) {
+      if (c.env.ADMIN_TOKEN && timingSafeEqual(token, c.env.ADMIN_TOKEN)) {
+        return { kind: "admin" };
+      }
+      if (isAgentToken(token)) {
+        const parsed = parseAgentToken(token);
+        if (parsed) {
+          const [agent] = await agentsRepository(c.env).findByTokenPrefix(parsed.prefix);
+          if (agent?.tokenHash && (await verifyAgentSecret(parsed.secret, agent.tokenHash))) {
+            return {
+              kind: "agent",
+              agent: {
+                id: agent.id,
+                name: agent.name,
+                trustTier: agent.trustTier,
+                allowedScopes: parseStringArray(agent.allowedScopes),
+              },
+            };
+          }
+        }
+        // A malformed/unknown agent token is unauthorized, not a user session.
+        throw new Error("unauthorized");
+      }
     }
   }
   const secret = c.env.SESSION_SECRET;
   if (secret) {
     const cookie = getCookie(c, SESSION_COOKIE);
     const payload = cookie ? await verifySessionCookie(cookie, secret) : null;
+    let userRow = false;
     if (payload) {
       const [row] = await authRepository(c.env).findUserById(payload.uid);
+      userRow = !!row;
       if (row) {
         return {
           kind: "user",
@@ -65,6 +107,17 @@ export async function resolveActor(c: AuthContext): Promise<Actor> {
         };
       }
     }
+    console.warn(
+      JSON.stringify({
+        dbg: "auth",
+        cookie: cookie ? cookie.slice(0, 24) : null,
+        hmacOk: !!payload,
+        userRow,
+        path: c.req.path,
+      }),
+    );
+  } else {
+    console.warn(JSON.stringify({ dbg: "auth", noSecret: true, path: c.req.path }));
   }
   throw new Error("unauthorized");
 }

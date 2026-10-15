@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useMemo } from "react";
+import { createContext, useContext, useMemo } from "react";
 import type { ReactNode } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useRepos } from "./api/queries";
@@ -24,24 +24,18 @@ export function RepoProvider({ children }: { children: ReactNode }) {
   const [params, setParams] = useSearchParams();
 
   const repos = useMemo(() => reposQuery.data ?? [], [reposQuery.data]);
-  const paramRepo = params.get("repo") ?? "";
+  const paramRepo = params.get("repo");
   const stored =
     typeof localStorage !== "undefined" ? (localStorage.getItem(STORAGE_KEY) ?? "") : "";
 
+  // "" = All repositories (the default). An explicit ?repo= wins; otherwise the
+  // last stored pick, if it still exists; otherwise All. Never silently pin the
+  // user to the first repo — a missing selection means "everything", not "one".
   const repo = useMemo(() => {
-    if (paramRepo) return paramRepo;
+    if (paramRepo !== null) return paramRepo;
     if (stored && repos.some((r) => r.name === stored)) return stored;
-    return repos[0]?.name ?? "";
+    return "";
   }, [paramRepo, stored, repos]);
-
-  // Reflect the resolved default into the URL once repos have loaded.
-  useEffect(() => {
-    if (repo && !paramRepo) {
-      const next = new URLSearchParams(params);
-      next.set("repo", repo);
-      setParams(next, { replace: true });
-    }
-  }, [repo, paramRepo, params, setParams]);
 
   const value = useMemo<RepoContextValue>(
     () => ({
@@ -49,9 +43,11 @@ export function RepoProvider({ children }: { children: ReactNode }) {
       repo,
       isLoading: reposQuery.isLoading,
       setRepo: (name: string) => {
-        localStorage.setItem(STORAGE_KEY, name);
+        if (name) localStorage.setItem(STORAGE_KEY, name);
+        else localStorage.removeItem(STORAGE_KEY);
         const next = new URLSearchParams(params);
-        next.set("repo", name);
+        if (name) next.set("repo", name);
+        else next.delete("repo");
         setParams(next);
       },
     }),

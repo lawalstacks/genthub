@@ -23,6 +23,19 @@ export function testEnv(): Env {
     SESSION_SECRET:
       (runtime as unknown as { SESSION_SECRET?: string }).SESSION_SECRET ?? "test-session-secret",
     EMAIL_FROM: (runtime as unknown as { EMAIL_FROM?: string }).EMAIL_FROM,
+    // Managed-run bindings are not exercised unless a test dispatches a task.
+    // Provide inert stubs so the Env shape is complete.
+    RUN_QUEUE: {
+      send: async () => {},
+    } as unknown as Queue<{ runId: string }>,
+    RUN_WORKFLOW: {
+      create: async () => ({ id: "test-workflow" }),
+    } as unknown as Workflow<{ runId: string }>,
+    REVIEW_WORKFLOW: {
+      create: async () => ({ id: "test-review-workflow" }),
+    } as unknown as Workflow<{ source?: { repoName?: string } }>,
+    RUNNER_URL: "https://runner.test",
+    RUNNER_SECRET: "test-runner-secret",
   };
 }
 

@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Button, Dialog, Field, Input, Text } from "@cloudflare/kumo";
+import { DialogHeader } from "../ui/DialogHeader";
 import { GithubLogoIcon, PaperPlaneTiltIcon, ShieldCheckIcon } from "@phosphor-icons/react";
 import { useSession } from "../../lib/session";
 
@@ -84,11 +85,10 @@ export function SignInDialog({ open, onOpenChange }: SignInDialogProps) {
       }}
     >
       <Dialog className="p-6">
-        <Dialog.Title>Sign in to Genthub</Dialog.Title>
-        <Dialog.Description>
-          Sign in to write to the workspace. Everything you create is stamped with your
-          identity.
-        </Dialog.Description>
+        <DialogHeader
+          title="Sign in to Genthub"
+          description="Sign in to write to the workspace. Everything you create is stamped with your identity."
+        />
 
         {status === "loading" ? (
           <div className="py-10 text-center text-sm text-kumo-subtle">Loading sign-in options…</div>
@@ -103,6 +103,7 @@ export function SignInDialog({ open, onOpenChange }: SignInDialogProps) {
             >
               <Field label="Work email" required>
                 <Input
+                  aria-label="Work email"
                   type="email"
                   autoComplete="email"
                   placeholder="you@example.com"
@@ -173,6 +174,7 @@ export function SignInDialog({ open, onOpenChange }: SignInDialogProps) {
             >
               <Field label="6-digit code" description={`Sent to ${email}`}>
                 <Input
+                  aria-label="6-digit code"
                   inputMode="numeric"
                   autoComplete="one-time-code"
                   placeholder="000000"

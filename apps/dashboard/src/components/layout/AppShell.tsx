@@ -101,6 +101,9 @@ export function AppShell() {
           Kumo's Sidebar auto-collapses to a sheet below 768px (mobileBreakpoint).
         */}
         <header className="flex h-14 shrink-0 items-center gap-2 overflow-x-auto border-b border-kumo-hairline px-3 sm:gap-3 sm:px-4">
+          {/* Mobile: the sidebar collapses to a sheet, so the header needs its
+              own trigger — the one in Sidebar.Footer only exists when open. */}
+          <Sidebar.Trigger className="shrink-0 md:hidden" />
           <RepoPicker />
           <div className="hidden md:block">
             <CommandMenu />

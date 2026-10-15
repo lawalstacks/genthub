@@ -20,6 +20,11 @@ export class AppError extends Error {
     return new AppError(404, message, "not_found");
   }
 
+  /** Permission denial: the credential is valid but not allowed to do this. */
+  static forbidden(message: string, code = "forbidden"): AppError {
+    return new AppError(403, message, code);
+  }
+
   static conflict(message: string, code = "conflict"): AppError {
     return new AppError(409, message, code);
   }

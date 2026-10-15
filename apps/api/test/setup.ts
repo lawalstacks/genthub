@@ -16,6 +16,13 @@ import { env } from "cloudflare:workers";
 import journal from "../migrations/meta/_journal.json";
 import sql0000 from "../migrations/0000_odd_chameleon.sql?raw";
 import sql0001 from "../migrations/0001_sleepy_zodiak.sql?raw";
+import sql0002 from "../migrations/0002_melodic_lake.sql?raw";
+import sql0003 from "../migrations/0003_stale_star_brand.sql?raw";
+import sql0004 from "../migrations/0004_dapper_ozymandias.sql?raw";
+import sql0005 from "../migrations/0005_redundant_giant_girl.sql?raw";
+import sql0006 from "../migrations/0006_furry_tinkerer.sql?raw";
+import sql0007 from "../migrations/0007_mushy_sunspot.sql?raw";
+import sql0008 from "../migrations/0008_yellow_sister_grimm.sql?raw";
 
 // IMPORTANT: every journal entry must have its SQL imported above and be listed
 // here, keyed by the journal tag. Kept explicit (not a disk glob) so a new
@@ -23,6 +30,13 @@ import sql0001 from "../migrations/0001_sleepy_zodiak.sql?raw";
 const SQL_BY_TAG: Record<string, string> = {
   "0000_odd_chameleon": sql0000,
   "0001_sleepy_zodiak": sql0001,
+  "0002_melodic_lake": sql0002,
+  "0003_stale_star_brand": sql0003,
+  "0004_dapper_ozymandias": sql0004,
+  "0005_redundant_giant_girl": sql0005,
+  "0006_furry_tinkerer": sql0006,
+  "0007_mushy_sunspot": sql0007,
+  "0008_yellow_sister_grimm": sql0008,
 };
 
 const DRIZZLE_MIGRATIONS_DDL = `

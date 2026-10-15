@@ -10,7 +10,7 @@ function statusVariant(status: string): BadgeVariant {
   if (["failed", "blocked", "denied", "abandoned", "expired", "rejected", "error", "conflicted"].includes(s)) {
     return "error";
   }
-  if (["pending", "declared", "leased", "waiting", "queued", "in_review", "in-progress"].includes(s)) {
+  if (["pending", "declared", "leased", "waiting", "queued", "running", "in_review", "in-progress"].includes(s)) {
     return "warning";
   }
   if (["pushed"].includes(s)) {
@@ -34,4 +34,26 @@ function eventVariant(type: string): BadgeVariant {
 
 export function EventBadge({ type }: { type: string }) {
   return <Badge variant={eventVariant(type)}>{type}</Badge>;
+}
+
+/** Work-activity step → badge variant (editing, planning, tests, …). */
+function activityVariant(type: string): BadgeVariant {
+  const t = type.toLowerCase();
+  if (["done", "merged", "pushed", "commit", "complete", "completed"].includes(t)) {
+    return "success";
+  }
+  if (["blocked", "failed", "error", "conflict"].includes(t)) {
+    return "error";
+  }
+  if (["editing", "tests", "cloned", "claimed"].includes(t)) {
+    return "info";
+  }
+  if (["planning", "note"].includes(t)) {
+    return "warning";
+  }
+  return "secondary";
+}
+
+export function ActivityBadge({ type }: { type: string }) {
+  return <Badge variant={activityVariant(type)}>{type.replace(/_/g, " ")}</Badge>;
 }

@@ -2,6 +2,7 @@ import { createRoute } from "@hono/zod-openapi";
 import { requireActor, createdByOf } from "../../lib/actor";
 import { ErrorSchema, createRouter } from "../../lib/openapi";
 import { changesService } from "./changes.service";
+import { RecordActivityBody, RecordedActivitySchema } from "../activity/activity.validator";
 import {
   ChangeDetailSchema,
   ChangeIdParam,
@@ -13,6 +14,8 @@ import {
   LeaseTokenSchema,
   OverlapBody,
   OverlapResultSchema,
+  PromoteBody,
+  PromoteResultSchema,
   PushChangeBody,
   PushResultSchema,
   ReleaseResultSchema,
@@ -67,6 +70,10 @@ const declareRoute = createRoute({
       content: { "application/json": { schema: LeaseDeniedSchema } },
     },
     400: { description: "Bad request", content: { "application/json": { schema: ErrorSchema } } },
+    403: {
+      description: "Forbidden — identity mismatch or outside the agent's lane",
+      content: { "application/json": { schema: ErrorSchema } },
+    },
     404: { description: "Task not found", content: { "application/json": { schema: ErrorSchema } } },
     ...authResponses,
   },
@@ -75,7 +82,7 @@ const declareRoute = createRoute({
 changesRouter.openapi(declareRoute, async (c) => {
   const body = c.req.valid("json");
   const actor = c.get("actor");
-  const result = await changesService(c.env).declare(body, createdByOf(actor));
+  const result = await changesService(c.env).declare(body, c.get("actor"));
   if (!result.leased) {
     return c.json(
       {
@@ -174,6 +181,43 @@ changesRouter.openapi(pushRoute, async (c) => {
   return c.json(await changesService(c.env).push(id, body, actor), 200);
 });
 
+// POST /v1/changes/{id}/promote — reintegrate a validated change (review-gated)
+const promoteRoute = createRoute({
+  method: "post",
+  path: "/{id}/promote",
+  tags: ["changes"],
+  summary: "Promote a validated change (review-gated reintegration)",
+  description:
+    "The gate at the end of the loop. Promotion is allowed only when the change's tier-0 review passed (status `validated`). A conflicted change fails closed; an unverifiable one is held for review. The runner performs the git merge with its lease-scoped token and reports the resulting commit, which is recorded here.",
+  middleware: [requireActor],
+  request: {
+    params: ChangeIdParam,
+    body: { content: { "application/json": { schema: PromoteBody } } },
+  },
+  responses: {
+    200: {
+      description: "Promoted (merged)",
+      content: { "application/json": { schema: PromoteResultSchema } },
+    },
+    404: { description: "Not found", content: { "application/json": { schema: ErrorSchema } } },
+    403: {
+      description: "Forbidden — not the owner, or the agent's trust tier may not promote",
+      content: { "application/json": { schema: ErrorSchema } },
+    },
+    409: {
+      description: "Not promotable (conflicted | needs_review | not_validated)",
+      content: { "application/json": { schema: ErrorSchema } },
+    },
+    ...authResponses,
+  },
+});
+
+changesRouter.openapi(promoteRoute, async (c) => {
+  const { id } = c.req.valid("param");
+  const body = c.req.valid("json");
+  return c.json(await changesService(c.env).promote(id, body, c.get("actor")), 200);
+});
+
 // POST /v1/changes/check-overlap — pure predicate exposed for tooling/agents
 const overlapRoute = createRoute({
   method: "post",
@@ -215,4 +259,36 @@ const detailRoute = createRoute({
 changesRouter.openapi(detailRoute, async (c) => {
   const { id } = c.req.valid("param");
   return c.json(await changesService(c.env).detail(id), 200);
+});
+
+// POST /v1/changes/{id}/activity — record a work-activity step for a change
+const activityRoute = createRoute({
+  method: "post",
+  path: "/{id}/activity",
+  tags: ["changes"],
+  summary: "Record a work-activity step for a change",
+  description:
+    "Appends a step to the change's work-activity log in D1. Coarse milestones also ping the repo's live WebSocket bus so the dashboard updates instantly. Only the change's owner (or an admin) may record activity.",
+  middleware: [requireActor],
+  request: {
+    params: ChangeIdParam,
+    body: { content: { "application/json": { schema: RecordActivityBody } } },
+  },
+  responses: {
+    201: {
+      description: "Recorded",
+      content: { "application/json": { schema: RecordedActivitySchema } },
+    },
+    400: { description: "Bad request", content: { "application/json": { schema: ErrorSchema } } },
+    403: { description: "Forbidden — not the owner", content: { "application/json": { schema: ErrorSchema } } },
+    404: { description: "Not found", content: { "application/json": { schema: ErrorSchema } } },
+    ...authResponses,
+  },
+});
+
+changesRouter.openapi(activityRoute, async (c) => {
+  const { id } = c.req.valid("param");
+  const body = c.req.valid("json");
+  const activity = await changesService(c.env).recordActivity(id, body, c.get("actor"));
+  return c.json({ activity }, 201);
 });

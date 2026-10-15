@@ -26,6 +26,14 @@ export const DeclareChangeBody = z
     intent: z.string().min(1),
     scope: ScopeSchema,
     ttlMs: z.number().int().optional(),
+    forkRepo: z
+      .string()
+      .optional()
+      .openapi({
+        description:
+          "The run's fork to work in (fork-per-run). Must match a run dispatch created for this task; omitted = shared repo.",
+        example: "run-3f2a9c1b8d4e5f6a7b8c9d0e1f2a3b4c",
+      }),
   })
   .openapi("DeclareChangeInput");
 
@@ -44,6 +52,9 @@ export const ChangeSchema = z
     scope: ScopeSchema,
     status: z.string(),
     headCommit: z.string().nullable().optional(),
+    mergedCommit: z.string().nullable().optional(),
+    mergedAt: z.number().nullable().optional(),
+    forkRepo: z.string().nullable().optional(),
     createdAt: z.number(),
   })
   .openapi("Change");
@@ -87,6 +98,29 @@ export const PushValidationSchema = z
   })
   .openapi("PushValidation");
 
+export const ReviewSignalsSchema = z
+  .object({
+    tier: z.number(),
+    kind: z.string(),
+    verdict: z.string(),
+    changedFiles: z.number(),
+    inScope: z.number(),
+    outOfScope: z.array(z.string()),
+    verifiable: z.boolean(),
+  })
+  .openapi("ReviewSignals");
+
+export const ReviewSchema = z
+  .object({
+    id: z.string(),
+    changeId: z.string(),
+    tier: z.number(),
+    verdict: z.string(),
+    signals: ReviewSignalsSchema,
+    createdAt: z.number(),
+  })
+  .openapi("Review");
+
 export const PushResultSchema = z
   .object({
     change: z.object({
@@ -96,6 +130,7 @@ export const PushResultSchema = z
       scope: ScopeSchema,
     }),
     validation: PushValidationSchema,
+    review: ReviewSchema,
   })
   .openapi("PushResult");
 
@@ -121,7 +156,9 @@ export const LeaseDeniedSchema = z
   })
   .openapi("LeaseDenied");
 
-export const ChangeDetailSchema = z.object({ change: ChangeSchema }).openapi("ChangeDetail");
+export const ChangeDetailSchema = z
+  .object({ change: ChangeSchema, reviews: z.array(ReviewSchema) })
+  .openapi("ChangeDetail");
 
 export const ChangeListQuerySchema = z.object({
   repo: z.string().optional().openapi({ param: { name: "repo", in: "query" } }),
@@ -139,6 +176,25 @@ export const ChangeListSchema = z
 export const ReleaseResultSchema = z
   .object({ changeId: z.string(), released: z.boolean() })
   .openapi("ReleaseResult");
+
+export const PromoteBody = z
+  .object({
+    mergeCommit: z.string().optional(),
+    ref: z.string().optional(),
+  })
+  .openapi("PromoteChangeInput");
+
+export const PromoteResultSchema = z
+  .object({
+    change: z.object({
+      id: z.string(),
+      status: z.string(),
+      ref: z.string(),
+      mergeCommit: z.string().nullable(),
+    }),
+    mergeCommit: z.string().nullable(),
+  })
+  .openapi("PromoteResult");
 
 export const OverlapBody = z.object({ a: ScopeSchema, b: ScopeSchema }).openapi("OverlapInput");
 

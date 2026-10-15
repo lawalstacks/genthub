@@ -52,6 +52,7 @@ export function useRepoStream(): void {
       queryClient.invalidateQueries({ queryKey: queryKeys.leases(repo) });
       queryClient.invalidateQueries({ queryKey: queryKeys.eventsRoot(repo) });
       queryClient.invalidateQueries({ queryKey: queryKeys.changes(repo) });
+      queryClient.invalidateQueries({ queryKey: queryKeys.activityRoot(repo) });
     };
 
     const onMessage = (raw: string) => {

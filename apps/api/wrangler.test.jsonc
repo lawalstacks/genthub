@@ -18,6 +18,12 @@
   },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["RepoCoordinator"] }],
 
+  // Code Mode tests (apps/runner/test) execute model-written programs in a
+  // REAL Dynamic Worker — the same env.LOADER binding production uses. Local
+  // workerd supports worker_loaders (open beta; smoke-verified with wrangler
+  // dev), so /plan's sandbox path runs unmodified inside vitest.
+  "worker_loaders": [{ "binding": "LOADER" }],
+
   "d1_databases": [
     {
       "binding": "DB",

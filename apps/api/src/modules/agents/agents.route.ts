@@ -3,10 +3,12 @@ import { requireActor } from "../../lib/actor";
 import { ErrorSchema, createRouter } from "../../lib/openapi";
 import { agentsService } from "./agents.service";
 import {
+  AgentIdParam,
   AgentListQuery,
   AgentListSchema,
   CreateAgentBody,
   CreatedAgentSchema,
+  MintedTokenSchema,
 } from "./agents.validator";
 
 /** Agent registry. Reads are public; registration requires admin auth. */
@@ -51,6 +53,31 @@ const registerRoute = createRoute({
 agentsRouter.openapi(registerRoute, async (c) => {
   const body = c.req.valid("json");
   const actor = c.get("actor");
-  const agent = await agentsService(c.env).register(body, actor);
-  return c.json({ agent }, 201);
+  const { agent, token } = await agentsService(c.env).register(body, actor);
+  return c.json(token ? { agent, token } : { agent }, 201);
+});
+
+// POST /v1/agents/{id}/token — mint or rotate an agent credential (owner/admin)
+const mintTokenRoute = createRoute({
+  method: "post",
+  path: "/{id}/token",
+  tags: ["agents"],
+  summary: "Mint or rotate an agent credential",
+  description:
+    "Issues a fresh bearer token for an agent and returns it exactly once. Only the agent's owner (or an admin) may rotate it; the previous token is invalidated immediately.",
+  middleware: [requireActor],
+  request: { params: AgentIdParam },
+  responses: {
+    201: { description: "Credential issued", content: { "application/json": { schema: MintedTokenSchema } } },
+    401: { description: "Unauthorized", content: { "application/json": { schema: ErrorSchema } } },
+    403: { description: "Forbidden — not the owner", content: { "application/json": { schema: ErrorSchema } } },
+    404: { description: "Not found", content: { "application/json": { schema: ErrorSchema } } },
+  },
+});
+
+agentsRouter.openapi(mintTokenRoute, async (c) => {
+  const { id } = c.req.valid("param");
+  const actor = c.get("actor");
+  const result = await agentsService(c.env).mintToken(id, actor);
+  return c.json(result, 201);
 });

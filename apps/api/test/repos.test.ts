@@ -118,6 +118,95 @@ describe("repos — Artifacts repo lifecycle", () => {
     });
     expect(res.status).toBe(400);
   });
+
+  it("requires auth to delete a repo", async () => {
+    await request("/v1/repos", {
+      method: "POST",
+      headers: adminHeaders(),
+      body: JSON.stringify({ name: "protected-delete" }),
+    });
+    const res = await request("/v1/repos/protected-delete", { method: "DELETE" });
+    expect(res.status).toBe(401);
+  });
+
+  it("deletes a repo and 404s on a second attempt", async () => {
+    await request("/v1/repos", {
+      method: "POST",
+      headers: adminHeaders(),
+      body: JSON.stringify({ name: "delete-me" }),
+    });
+
+    const res = await request("/v1/repos/delete-me", {
+      method: "DELETE",
+      headers: adminHeaders(),
+    });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { repo: string; deleted: boolean };
+    expect(body.repo).toBe("delete-me");
+    expect(body.deleted).toBe(true);
+
+    // Gone from the listing, and a repeat delete is a 404.
+    const list = await request("/v1/repos");
+    const { repos } = (await list.json()) as { repos: Array<{ name: string }> };
+    expect(repos.some((r) => r.name === "delete-me")).toBe(false);
+
+    const again = await request("/v1/repos/delete-me", {
+      method: "DELETE",
+      headers: adminHeaders(),
+    });
+    expect(again.status).toBe(404);
+  });
+
+  it("requires auth to import a repo", async () => {
+    const res = await request("/v1/repos/import", {
+      method: "POST",
+      body: JSON.stringify({ url: "https://github.com/owner/repo.git", name: "imported" }),
+    });
+    expect(res.status).toBe(401);
+  });
+
+  it("imports a public remote and lists it", async () => {
+    const res = await request("/v1/repos/import", {
+      method: "POST",
+      headers: adminHeaders(),
+      body: JSON.stringify({
+        url: "https://github.com/owner/repo.git",
+        name: "imported",
+        branch: "main",
+      }),
+    });
+    expect(res.status).toBe(201);
+    const body = (await res.json()) as { name: string; remote: string; token: string };
+    expect(body.name).toBe("imported");
+    expect(body.token).toBe("tok-imported");
+
+    const list = await request("/v1/repos");
+    const { repos } = (await list.json()) as { repos: Array<{ name: string }> };
+    expect(repos.some((r) => r.name === "imported")).toBe(true);
+  });
+
+  it("maps a private remote to a clear 400", async () => {
+    const artifacts = env.ARTIFACTS as unknown as {
+      import: () => Promise<unknown>;
+    };
+    const original = artifacts.import;
+    artifacts.import = async () => {
+      const e = new Error("authentication required") as Error & { code: string };
+      e.code = "REMOTE_AUTH_REQUIRED";
+      throw e;
+    };
+    try {
+      const res = await request("/v1/repos/import", {
+        method: "POST",
+        headers: adminHeaders(),
+        body: JSON.stringify({ url: "https://github.com/owner/private.git", name: "nope" }),
+      });
+      expect(res.status).toBe(400);
+      expect(((await res.json()) as { code: string }).code).toBe("remote_auth_required");
+    } finally {
+      artifacts.import = original;
+    }
+  });
 });
 
 describe("D1 persistence", () => {

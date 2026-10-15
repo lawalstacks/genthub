@@ -1,0 +1,23 @@
+{
+  "name": "@genthub/mcp",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Genthub MCP server — let any AI agent coordinate on genthub (declare intents, hold scoped leases, push, promote).",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy --var ENVIRONMENT:production",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/server": "2.3.1",
+    "agents": "^0.28.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20260712.1",
+    "@genthub/contracts": "workspace:*",
+    "typescript": "^5.8.0",
+    "wrangler": "^4.145.0"
+  }
+}

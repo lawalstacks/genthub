@@ -21,6 +21,34 @@ export interface CoordinatorClient {
   leaseFor(changeId: string): Promise<Lease | null>;
   stats(): Promise<CoordinatorStats>;
   recentEvents(limit?: number): Promise<CoordinatorEvent[]>;
+  /** Record a coarse milestone activity ping on the repo's live bus. */
+  recordActivity(input: {
+    changeId?: string;
+    agentId?: string;
+    repoName: string;
+    type: string;
+    message?: string;
+  }): Promise<void>;
+  /** Record a managed-run milestone (`run.*`) on the repo's live bus. */
+  recordRun(input: {
+    type: string;
+    repoName: string;
+    runId: string;
+    taskId: string;
+    agentId?: string;
+    detail?: Record<string, unknown>;
+  }): Promise<void>;
+  /**
+   * Record a review milestone (`review.recorded`) or an uncoordinated push
+   * (`push.observed`) on the repo's live bus.
+   */
+  recordReview(input: {
+    type?: string;
+    changeId?: string;
+    repoName: string;
+    agentId?: string;
+    detail?: Record<string, unknown>;
+  }): Promise<void>;
   /** Open the repo's live event feed (WebSocket upgrade or SSE fallback). */
   fetch(request: Request): Promise<Response>;
 }

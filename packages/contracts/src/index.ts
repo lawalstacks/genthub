@@ -87,7 +87,7 @@ export interface Change {
 // Task — a unit of work an agent (or agent team) is dispatched to do.
 // ---------------------------------------------------------------------------
 
-export type TaskStatus = "pending" | "in_progress" | "done" | "failed";
+export type TaskStatus = "pending" | "in_progress" | "blocked" | "done" | "failed" | "cancelled";
 
 export interface Task {
   id: string;
@@ -95,6 +95,8 @@ export interface Task {
   baselineRepo?: string;
   baselineCommit?: string;
   status: TaskStatus;
+  /** The agent (or agent team) currently dispatched to this task. */
+  assigneeAgentId?: string;
   createdAt: number;
 }
 
@@ -106,6 +108,44 @@ export interface Agent {
   id: string;
   name: string;
   trustTier: 0 | 1 | 2 | 3;
+  /**
+   * Path prefixes this agent's credential is permitted to declare work in — the
+   * agent's lane ("what it can do"). Empty/undefined means the whole repo.
+   * Enforced at declare time, so a credential cannot reach beyond its lane.
+   */
+  allowedScopes?: string[];
+  /** Non-secret display label for a configured credential, or null/undefined. */
+  tokenPrefix?: string | null;
+  createdAt: number;
+}
+
+// ---------------------------------------------------------------------------
+// Activity — the high-frequency layer of agent work, under coordination.
+// ---------------------------------------------------------------------------
+
+/** Broad category for a recorded activity entry. */
+export type ActivityKind = "change" | "task" | "agent";
+
+/** Well-known activity step types (free-form strings are allowed too). */
+export type ActivityType =
+  | "claimed"
+  | "cloned"
+  | "editing"
+  | "tests"
+  | "commit"
+  | "pushed"
+  | "blocked"
+  | "note";
+
+export interface Activity {
+  id: string;
+  repoName: string | null;
+  changeId: string | null;
+  agentId: string | null;
+  kind: ActivityKind;
+  type: string;
+  message: string | null;
+  detail: unknown;
   createdAt: number;
 }
 

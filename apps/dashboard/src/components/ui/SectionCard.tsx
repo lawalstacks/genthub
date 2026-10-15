@@ -23,7 +23,7 @@ export function SectionCard({
     <LayerCard className="overflow-hidden rounded-xl border border-kumo-hairline bg-kumo-base p-0">
       <div className="flex items-start justify-between gap-4 border-b border-kumo-hairline px-4 py-3">
         <div className="min-w-0">
-          <Text variant="heading3" as="h2">
+          <Text variant="heading" as="h2">
             {title}
           </Text>
           {description ? (
