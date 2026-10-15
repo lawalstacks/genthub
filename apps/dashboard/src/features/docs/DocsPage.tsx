@@ -105,7 +105,7 @@ export function DocsPage() {
       <header className="sticky top-0 z-10 shrink-0 border-b border-kumo-hairline bg-kumo-canvas/90 backdrop-blur">
         <div className="flex h-14 w-full items-center gap-3 px-4 sm:px-6">
           <Link to={routes.landing} className="flex items-center gap-2">
-            <span className="flex size-7 items-center justify-center rounded-md bg-[#f6821f] text-white">
+            <span className="flex size-7 items-center justify-center rounded-md bg-[#ff5e1f] text-white">
               <StackIcon size={16} weight="fill" />
             </span>
             <span className="text-sm font-semibold tracking-tight text-kumo-strong">Genthub</span>
@@ -242,7 +242,7 @@ export function DocsPage() {
                   "Magic-link sign-in, delivered by Cloudflare's email infrastructure."],
               ].map(([title, body]) => (
                 <div key={title} className="flex items-start gap-3">
-                  <span className="mt-1.5 size-1.5 shrink-0 rounded-full bg-[#f6821f]" />
+                  <span className="mt-1.5 size-1.5 shrink-0 rounded-full bg-[#ff5e1f]" />
                   <div className="min-w-0">
                     <p className="font-semibold text-kumo-strong">{title}</p>
                     <p className="leading-relaxed text-kumo-default">{body}</p>

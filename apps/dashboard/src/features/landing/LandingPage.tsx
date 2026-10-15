@@ -37,9 +37,9 @@ function Cta({ to, primary, children }: { to: string; primary?: boolean; childre
       to={to}
       className={cn(
         "inline-flex items-center justify-center gap-2 rounded-full px-7 py-3 text-base font-semibold",
-        "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-kumo-brand/40",
+        "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#ff5e1f]/40",
         primary
-          ? "bg-[#ff4801] text-white shadow-sm transition-colors hover:bg-[#e03e00]"
+          ? "bg-[#ff5e1f] text-white shadow-sm transition-colors hover:bg-[#e05100]"
           : "border border-kumo-hairline bg-kumo-base text-kumo-strong transition-colors hover:bg-kumo-elevated",
       )}
     >
@@ -54,7 +54,7 @@ export function LandingPage() {
     <div className="flex min-h-screen flex-col bg-kumo-canvas">
       <header className="sticky top-0 z-10 flex h-14 shrink-0 items-center gap-3 border-b border-kumo-hairline bg-kumo-canvas/90 px-4 backdrop-blur sm:px-6">
         <Link to={routes.landing} className="flex items-center gap-2">
-          <span className="flex size-7 items-center justify-center rounded-md bg-[#f6821f] text-white">
+          <span className="flex size-7 items-center justify-center rounded-md bg-[#ff5e1f] text-white">
             <StackIcon size={16} weight="fill" />
           </span>
           <span className="flex items-center gap-2">
@@ -88,7 +88,7 @@ export function LandingPage() {
           <ThemeToggle />
           <Link
             to={routes.overview}
-            className="inline-flex items-center gap-1.5 rounded-full bg-[#ff4801] px-4 py-2 text-base font-semibold text-white transition-colors hover:bg-[#e03e00]"
+            className="inline-flex items-center gap-1.5 rounded-full bg-[#ff5e1f] px-4 py-2 text-base font-semibold text-white transition-colors hover:bg-[#e05100]"
           >
             <span className="hidden sm:inline">Open </span>Playground
           </Link>
@@ -98,7 +98,7 @@ export function LandingPage() {
       <main className="mx-auto flex w-full max-w-4xl flex-1 flex-col px-4 pb-14 sm:px-6">
         <section className="flex flex-col items-center pb-12 pt-14 text-center sm:pt-24">
           <div className="inline-flex items-center gap-2 rounded-full border border-kumo-hairline bg-kumo-base px-4 py-1.5 text-sm font-medium text-kumo-strong">
-            <PulseIcon size={16} weight="fill" className="text-kumo-brand" />
+            <PulseIcon size={16} weight="fill" className="text-[#ff5e1f]" />
             Workers + Artifacts · live prototype
           </div>
           <h1 className="mt-5 max-w-2xl text-balance text-4xl font-bold tracking-tight text-kumo-strong sm:text-6xl">
@@ -129,7 +129,7 @@ export function LandingPage() {
                 key={c.title}
                 className="flex items-start gap-3 rounded-xl border border-kumo-hairline bg-kumo-base p-5"
               >
-                <span className="mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-full bg-kumo-brand/10 text-sm font-semibold text-kumo-brand">
+                <span className="mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-full bg-[#ff5e1f]/10 text-sm font-semibold text-[#ff5e1f]">
                   {i + 1}
                 </span>
                 <div className="min-w-0">
