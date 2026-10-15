@@ -188,6 +188,54 @@ export function registerTools(server: McpServer, api: ApiClient): void {
     },
   );
 
+  // ── Managed runs (conductor mode: steer sandboxes instead of coding) ─────
+  server.registerTool(
+    "genthub_dispatch_task",
+    {
+      description:
+        "Dispatch a task to the managed runner: a sandbox spins up and executes the whole loop on its own (declare → lease → edit → push → review → promote). Omit paths for the whole-repo claim '/'; pass narrow, disjoint prefixes so multiple runs can run in parallel. Returns the created run — poll genthub_get_run for status.",
+      inputSchema: {
+        taskId: z.string(),
+        paths: z.array(z.string()).optional(),
+        intent: z.string().optional(),
+        repo: z.string().optional(),
+        agentId: z.string().optional(),
+      },
+    },
+    ({ taskId, paths, intent, repo, agentId }) => {
+      const miss = requireToken(api);
+      if (miss) return miss;
+      return guard(() =>
+        api.request("POST", `/v1/tasks/${id(taskId)}/dispatch`, {
+          paths: paths?.length ? paths : ["/"],
+          intent,
+          repo,
+          agentId,
+        }),
+      );
+    },
+  );
+
+  server.registerTool(
+    "genthub_list_runs",
+    {
+      description:
+        "List managed runs, optionally by task. Use this to watch everything you dispatched.",
+      inputSchema: { taskId: z.string().optional(), limit: z.number().optional() },
+    },
+    ({ taskId, limit }) => guard(() => api.request("GET", `/v1/runs${qs({ taskId, limit })}`)),
+  );
+
+  server.registerTool(
+    "genthub_get_run",
+    {
+      description:
+        "One managed run in detail: status, error, result (changeId, merge), fork. Poll after dispatch; on failure, read the error and re-dispatch with a corrected intent (feedback loop).",
+      inputSchema: { runId: z.string() },
+    },
+    ({ runId }) => guard(() => api.request("GET", `/v1/runs/${id(runId)}`)),
+  );
+
   // ── Changes (the coordination loop) ───────────────────────────────────────
   server.registerTool(
     "genthub_list_changes",

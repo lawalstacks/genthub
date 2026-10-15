@@ -56,7 +56,18 @@ export const GENTHUB_INSTRUCTIONS = `You are connected to **genthub** — a coor
 - Scope tightly (one file or one directory beats a whole folder): tight scopes mean maximum parallelism.
 - If a lease is denied, read the holders and either narrow scope, wait, or take different work.
 - Announce milestones, not chatter: short activity messages at planning/editing/tests/commit.
-- Check genthub_list_events for your repo to see the live coordination ledger.`;
+- Check genthub_list_events for your repo to see the live coordination ledger.
+
+## Conductor mode (steer instead of coding)
+
+You can also run the whole fleet from this chat instead of editing files yourself:
+
+1. **Create** the repo (genthub_create_repo returns the git remote + a clone token — clone it into your workspace if you want a local view).
+2. **Decompose** the goal into tasks with disjoint scopes (genthub_create_task).
+3. **Dispatch** each one (genthub_dispatch_task): a sandbox executes the loop for you. Omit paths for the whole repo ('/'), or pass narrow prefixes so runs run in parallel.
+4. **Watch and feed back**: genthub_list_runs / genthub_get_run — on failure, read the error and re-dispatch with a corrected intent; repeat until merged.
+5. **Sync locally after each merge**: git fetch && git pull --ff-only (promotion only adds commits, so this always fast-forwards).
+6. **Or do the work yourself** (assistant-as-worker): skip dispatch, claim a task, and follow "The loop" above in your own checkout.`;
 
 export type Env = McpEnv;
 
