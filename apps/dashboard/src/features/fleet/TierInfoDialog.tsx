@@ -39,7 +39,7 @@ export function TierInfoDialog({ open, onOpenChange }: Props) {
         <div className="mt-4 flex flex-col gap-4">
           {TIERS.map((t) => (
             <div key={t.label} className="flex items-start gap-3">
-              <span className="mt-1.5 size-1.5 shrink-0 rounded-full bg-[#f6821f]" />
+              <span className="mt-1.5 size-1.5 shrink-0 rounded-full bg-[#ff5e1f]" />
               <div className="min-w-0">
                 <p className="text-sm font-semibold text-kumo-strong">{t.label}</p>
                 <p className="text-sm leading-relaxed text-kumo-default">{t.body}</p>
