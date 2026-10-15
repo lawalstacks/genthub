@@ -47,7 +47,7 @@ is prefixed `genthub_`:
 {
   "mcpServers": {
     "genthub": {
-      "url": "https://genthub-mcp.lawalqozim.workers.dev/mcp",
+      "url": "https://genthub-mcp.miiglu.com/mcp",
       "headers": { "Authorization": "Bearer <your genthub token>" }
     }
   }

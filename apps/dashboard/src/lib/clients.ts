@@ -11,7 +11,7 @@ const rawMcpUrl = import.meta.env.VITE_MCP_URL as string | undefined;
 
 /** Hosted MCP endpoint: the agent-native way to drive genthub from any assistant. */
 export const MCP_URL =
-  rawMcpUrl?.trim() || "https://genthub-mcp.lawalqozim.workers.dev/mcp";
+  rawMcpUrl?.trim() || "https://genthub-mcp.miiglu.com/mcp";
 
 /** The origin this console is served from (correct for hosted and self-host). */
 export const GENTHUB_ORIGIN =

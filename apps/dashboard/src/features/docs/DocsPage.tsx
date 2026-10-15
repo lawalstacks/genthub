@@ -472,7 +472,12 @@ genthub_list_runs       genthub_get_run          # watch; re-dispatch on failure
               <span className="flex items-center gap-2">
                 <CubeIcon size={15} className="text-kumo-brand" />
                 <span className="font-mono text-xs">apps/mcp</span>
-                <span>(the server itself, deployed as its own Worker)</span>
+                <span>
+                  (the server itself — self-host it as its own Worker and point the{" "}
+                  <span className="font-mono text-xs">url</span> at{" "}
+                  <span className="font-mono text-xs">https://&lt;your-worker&gt;.workers.dev/mcp</span>;
+                  same tools, your domain)
+                </span>
               </span>
             </div>
           </section>
