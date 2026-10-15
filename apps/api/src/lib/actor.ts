@@ -96,8 +96,10 @@ export async function resolveActor(c: AuthContext): Promise<Actor> {
   if (secret) {
     const cookie = getCookie(c, SESSION_COOKIE);
     const payload = cookie ? await verifySessionCookie(cookie, secret) : null;
+    let userRow = false;
     if (payload) {
       const [row] = await authRepository(c.env).findUserById(payload.uid);
+      userRow = !!row;
       if (row) {
         return {
           kind: "user",
@@ -105,6 +107,17 @@ export async function resolveActor(c: AuthContext): Promise<Actor> {
         };
       }
     }
+    console.warn(
+      JSON.stringify({
+        dbg: "auth",
+        cookie: cookie ? cookie.slice(0, 24) : null,
+        hmacOk: !!payload,
+        userRow,
+        path: c.req.path,
+      }),
+    );
+  } else {
+    console.warn(JSON.stringify({ dbg: "auth", noSecret: true, path: c.req.path }));
   }
   throw new Error("unauthorized");
 }

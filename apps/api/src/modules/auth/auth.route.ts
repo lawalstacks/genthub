@@ -88,7 +88,17 @@ const verifyRoute = createRoute({
 authRouter.openapi(verifyRoute, async (c) => {
   const { email, code } = c.req.valid("json");
   const result = await authService(c.env).verifyMagicLink(email, code);
-  setCookie(c, SESSION_COOKIE, result.cookie, sessionCookieOptions(result.secure));
+  const opts = sessionCookieOptions(result.secure);
+  setCookie(c, SESSION_COOKIE, result.cookie, opts);
+  console.warn(
+    JSON.stringify({
+      dbg: "set-cookie",
+      secure: opts.secure,
+      sameSite: opts.sameSite,
+      uid: result.user.id,
+      cookie: result.cookie.slice(0, 24),
+    }),
+  );
   return c.json({ user: result.user }, 200);
 });
 
