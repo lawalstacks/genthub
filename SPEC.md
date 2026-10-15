@@ -3,11 +3,12 @@
 > **GitHub was built for humans merging at the end. Genthub is built for the agents that
 > come next: hundreds of thousands working on one codebase at once.**
 
-**Status**: Full-mode spec · prototype live · **Date**: 2026-10-13
+**Status**: Full-mode spec · platform live in production · **Date**: 2026-10-15
 **Owner**: Miiglu LTD
-**Challenge**: Cloudflare *"Build the next GitHub"* (Next-Gen Git Platform on Cloudflare
-Competition) — Workers + Artifacts. Prototype, demo video, and permissively-licensed source
-due 2026-10-14 11:59 PM PDT.
+**Challenge**: Entered Cloudflare *"Build the next GitHub"*, but the competition is not
+open to our region — **ineligible on location, not on merit**. No panel to wait for:
+all energy now goes into shipping the product itself (see §18, the post-challenge
+build phase).
 **Foundation**: Cloudflare Workers, Artifacts, Durable Objects, Queues, Workflows,
 Containers/Sandbox, Vectorize, Analytics Engine
 **Related**: `ROADMAP.md`, `DEMO.md`
@@ -33,6 +34,7 @@ Containers/Sandbox, Vectorize, Analytics Engine
 15. [API Surface](#15-api-surface)
 16. [Failure Modes & Recovery](#16-failure-modes--recovery)
 17. [Open Questions](#17-open-questions)
+18. [Phase-P Extensions — Post-Challenge Build](#18-phase-p-extensions--post-challenge-build)
 
 ---
 
@@ -656,6 +658,136 @@ merge.completed               → promotion gate + why-chain
 
 ---
 
+## 18. Phase-P Extensions — Post-Challenge Build
+
+The competition entry is closed (region-ineligible). These extensions take the live
+platform from "coordination proven" to "product people use". Ordered by dependency;
+each is spec'd here, tracked in `ROADMAP.md` (Phase P) and `POST_LAUNCH.md`.
+
+### 18.1 Context memory — shared mind, DO-resident
+
+Managed runs receive only `goal`, `intent`, `paths`, model config — sibling lanes are
+invisible, so parallel batches can diverge. Fix: every batch has a **coordinator's
+context** — the origin of the idea plus everything learned since — that its lane agents
+pull from at dispatch time.
+
+- **Living context lives in DO memory, not D1.** It compounds, mutates, and re-scopes
+  (plan v1 → v3, decisions, failure lessons); storing it relationally would turn D1 into
+  a plan-churn dump. Each coordinator's Durable Object owns it as SQLite (`this.sql`):
+  context rows are upserted, superseded, and compacted by the coordinator as the work
+  evolves. DO state is durable across hibernation/eviction — nothing is lost when nobody
+  is connected. The Thinker's own thread (your cothink conversation) is its DO memory,
+  same mechanism.
+- **D1 keeps only facts + one audit pointer.** Tasks, changes, leases, runs, reviews,
+  usage — the immutable ledger — plus `runs.contextVersion` (which context snapshot a
+  run saw), so "why did this agent do X" stays answerable forever.
+- **Delivery — one snapshot, two paths**: at dispatch, the coordinator's current context
+  is snapshotted and injected into `buildRunnerRequest` (`context` + `siblings[]`:
+  goal, scope, status of the other lanes); MCP-connected agents read the same snapshot
+  via `genthub_show_context`. Same context for everyone — that's the anti-divergence
+  property.
+- Prompt contract for sandboxes: where the idea comes from, what we've learned so far,
+  your lane, what siblings are doing — never do their work.
+
+### 18.2 The Thinker — platform supervisor on the Agents SDK
+
+The Thinker is **not the coordinator**. It is the supervisor that drives the whole
+platform and *assigns* coordinators; the existing `RepoCoordinator` DO stays the
+mechanical lease gate underneath (atomic grant/deny, TTL, events — no AI in it).
+
+```
+Thinker (supervisor DO agent, platform-wide, your chat partner)
+ ├─ assigns a Coordinator per repo/batch (lead agent — sub-agent DO w/ own memory,
+ │    or minted MCP identity; decomposes its slice, dispatches lanes, replans)
+ ├─ mints reviewers / workers, routes cross-batch reviews, notifies you
+ └─ RepoCoordinator DO (existing) — lease arbitration per repo, deterministic
+```
+
+Replaces the pasted `THINKER.md` prompt with a native agent; the behavior contract is
+unchanged and now lives in code.
+
+- **Runtime**: new worker `apps/thinker`, `class GenthubThinker extends Think`
+  (`@cloudflare/think`, `experimental` compat flag, DO binding + SQLite migration).
+  `getSystemPrompt()` = THINKER.md-as-code; `getTools()` = the `genthub_*` surface via its
+  own MCP client (planner token); `getModel()` = BYOK `modelForRun()` settings.
+- **Coordinators**: `this.subAgent(CoordinatorAgent, "batch-<id>")` — each is its own
+  DO with its own memory (thread + context tables); a batch's lanes are dispatched and
+  watched by their coordinator. The Thinker assigns, compares across batches, and
+  reassigns; coordinators never talk to each other (ledger + context snapshots only).
+- **Supervisor role**: `agents.role = 'supervisor'` + server-checked capabilities
+  (`requireCapability` in the actor middleware): mint agents (tier ceiling = own tier),
+  assign, dispatch, route/promote reviews, `genthub_notify` (in-app + email via
+  MailChannels + Web Push). It may mint coordinators/leads/reviewers below its own
+  tier — **never an admin, never itself as reviewer** (no self-approve; reviewer
+  identities are operator-minted for unattended review).
+- **Review + replan as chat turns**: watch loop (`scheduleEvery`) reads the ledger; on
+  `review.recorded` it routes the second-party review, on `run.failed` the coordinator
+  reads activity/stderr and either re-dispatches or re-scopes (context upsert); if the
+  idea itself changed, the Thinker rewrites the context and hands v-next to the
+  coordinator. Every turn re-injects fresh ledger state (`beforeTurn`) — plans decay.
+- **Unattended**: a DO survives your disconnect; server-driven messages append the whole
+  night's coordination to the thread (`saveMessages`). Merges never wait on a human for
+  validated tier-0 changes.
+- **UI — cothink panel**: mounted once in the AppShell; main content pushes left, chat
+  column persists across routes; context + lane cards render inline from `setState`;
+  streamed `run.*`/`review.*` events appear as Thinker messages. Workspace view in main:
+  repo tree/file/diff live-updating on `pushed`/`merged` events (invalidate
+  `repoTree/repoBlob/repoLog` on the event bus) — online-IDE read view; execution stays
+  in the sandbox.
+
+### 18.3 Git clone proxy — cloneable URLs for humans and CD
+
+Artifacts remotes require the header-token dance. Add a git smart-HTTP proxy in the API
+worker: `GET /git/{repo}.git/info/refs` + `POST …/git-upload-pack|git-receive-pack`,
+streamed end-to-end.
+
+- Public repos: anonymous fetch — `git clone https://genthub.miiglu.com/git/{repo}.git`.
+- Private/push: Basic auth, password = agent/user token, mapped internally to the
+  Artifacts credential (token never in the URL beyond the user's own percent-encoding).
+- Repo creation responses (API, MCP, ClonePanel) return the friendly URL; prerequisite
+  for §18.4 (every CD provider clones over plain HTTPS).
+
+### 18.4 CD layer — merged means deployed
+
+Genthub ends at "merged to main"; the deploy seam starts there. Reuse the onflyt
+platform (this workspace's original product) as the first runtime.
+
+- **Trigger**: the existing `cf.artifacts.repo.pushed` / promote event → if the repo has
+  a deploy target, create a `deployments` row and run a durable **DeployWorkflow**
+  (retry + activity-event logs, same pattern as RunWorkflow).
+- **Tables**: `deploy_targets` (`repo, provider, config, secretRef, autoDeploy`),
+  `deployments` (`status, url, logs`); **Deployments tab** on the repo page streams
+  status live.
+- **Providers in order**: `onflyt` (own API, dogfood + credits monetization),
+  `cloudflare` (Workers API — one-click "agent-built app to Workers"), then
+  `vercel`/`fly` as BYO-account (user pastes their own token, per-repo, encrypted —
+  the platform orchestrates, never resells their infra).
+- **Secrets**: per-repo, encrypted at rest; heavy users bring accounts, free tier runs
+  on the shared pool under the §18.5 quota gate.
+
+### 18.5 Usage gate & billing
+
+No rate limiting exists today; any signed-in user can dispatch unbounded containers +
+AI. Two layers, quotas first:
+
+- **WAF rate-limit rules** (zero code): `/v1/*` mutations and `/mcp` per IP.
+- **Server quotas**: per-actor daily limits — free tier 10 dispatches / 50 AI calls /
+  5 repos — enforced where `resolveActor` runs; usage metered in a D1 table; `429
+  quota_exceeded`. Limits read from one place so billing plugs in without rework.
+- **Billing later**: plans + Stripe checkout → webhook → `entitlements`; quota middleware
+  reads plan limits. UI: usage panel on Settings + upsell copy on 429.
+
+### 18.6 Agent liveness — busy/idle
+
+Activity is history; there is no "can I reuse this agent now" signal. Busy is
+**derived, never stored**: active change (leased) OR queued/running run OR
+`in_progress` assigned task — plus `agents.lastSeenAt` stamped on authenticated
+requests for liveness. Fleet page status column (Busy chip → jumps to the run/change,
+Idle, "seen 3m ago"); assign/dispatch dialogs mark busy agents. `genthub_list_agents`
+returns the same fields.
+
+---
+
 *Genthub is the Git platform for the agentic era: the layer above Artifacts where concurrent
 agent work is coordinated, reviewed, merged, and remembered. See `ROADMAP.md` for the build
-order and `DEMO.md` for the challenge deliverable.*
+order and `POST_LAUNCH.md` for the launch checklist.*

@@ -205,6 +205,12 @@ export const runs = sqliteTable(
     result: text("result"),
     /** Human-readable failure detail. */
     error: text("error"),
+    /**
+     * Audit pointer (SPEC §18.1): content-addressed id of the context
+     * snapshot this run was dispatched with. D1 keeps this ONE pointer —
+     * the living context rows themselves stay in the coordinator DO.
+     */
+    contextVersion: text("context_version"),
     createdBy: text("created_by"),
     createdAt: integer("created_at").notNull(),
     startedAt: integer("started_at"),

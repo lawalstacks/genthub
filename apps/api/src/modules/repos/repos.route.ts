@@ -2,6 +2,7 @@ import { createRoute, z } from "@hono/zod-openapi";
 import { requireActor, createdByOf } from "../../lib/actor";
 import { ErrorSchema, createRouter } from "../../lib/openapi";
 import { reposService } from "./repos.service";
+import { readContext } from "../runs/dispatch-context";
 import {
   BlobQuery,
   CommitParam,
@@ -14,6 +15,7 @@ import {
   MintTokenBody,
   MintedRepoSchema,
   MintedTokenSchema,
+  RepoContextSchema,
   RepoSeededSchema,
   SeedRepoBody,
   RepoBlobSchema,
@@ -142,6 +144,34 @@ reposRouter.openapi(deleteRepoRoute, async (c) => {
   const { name } = c.req.valid("param");
   const actor = c.get("actor");
   return c.json(await reposService(c.env).remove(name, actor), 200);
+});
+
+// GET /v1/repos/{name}/context — the coordinator's context snapshot (public)
+//
+// The read side of SPEC §18.1's anti-divergence property: MCP's
+// `genthub_show_context` and any other client read the same rows + siblings
+// + version a dispatched run sees. Reads never mutate the DO's memory.
+const contextRoute = createRoute({
+  method: "get",
+  path: "/{name}/context",
+  tags: ["repos"],
+  summary: "Coordinator context snapshot (genthub_show_context)",
+  description:
+    "Living-context rows (origin/plan/lessons) from the coordinator DO, the rendered block injected into runs, ledger siblings, and the content-addressed version id.",
+  request: { params: RepoNameParam },
+  responses: {
+    200: {
+      description: "Context snapshot",
+      content: { "application/json": { schema: RepoContextSchema } },
+    },
+    400: { description: "Bad request", content: { "application/json": { schema: ErrorSchema } } },
+  },
+});
+
+reposRouter.openapi(contextRoute, async (c) => {
+  const { name } = c.req.valid("param");
+  const snap = await readContext(c.env, name);
+  return c.json({ repo: name, ...snap }, 200);
 });
 
 // POST /v1/repos/{name}/fork — isolate a working copy for an agent

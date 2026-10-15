@@ -73,6 +73,53 @@ describe("POST /plan — Code Mode", () => {
     expect(body.model).toBe("@cf/meta/llama-3.3-70b-instruct-fp8-fast");
   });
 
+  it("surfaces the injected dispatch context + siblings to the program", async () => {
+    // The program echoes what it was given — proving the snapshot survives
+    // harness → /plan → ctx (SPEC §18.1 prompt contract).
+    const program = `
+export default async function plan(ctx) {
+  return {
+    files: [{ path: ctx.scope[0] + "/dispatch.md", content: ctx.dispatch.context + "\\n" + JSON.stringify(ctx.dispatch.siblings) }],
+    summary: "recorded the dispatch snapshot",
+    message: "docs: dispatch context",
+  };
+}
+`;
+    const res = await call(
+      "/plan",
+      planRequest({
+        dispatch: {
+          context: "Shared batch context: origin of the idea.",
+          siblings: [
+            { kind: "change", id: "chg_1", agent: "other", goal: "parallel lane", status: "declared", scope: ["src/x"] },
+          ],
+        },
+      }),
+      testEnv({ AI: ai(program) }),
+    );
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { files: { path: string; content: string }[] };
+    expect(body.files[0]?.content).toContain("Shared batch context: origin of the idea.");
+    expect(body.files[0]?.content).toContain("parallel lane");
+    expect(body.files[0]?.path).toBe("src/notes/dispatch.md");
+  });
+
+  it("defaults the dispatch block when older callers omit it", async () => {
+    const program = `
+export default async function plan(ctx) {
+  return {
+    files: [{ path: ctx.scope[0] + "/no-dispatch.md", content: String(ctx.dispatch.context === "" && ctx.dispatch.siblings.length === 0) }],
+    summary: "dispatch defaults empty",
+    message: "docs: dispatch defaults",
+  };
+}
+`;
+    const res = await call("/plan", planRequest(), testEnv({ AI: ai(program) }));
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { files: { content: string }[] };
+    expect(body.files[0]?.content).toBe("true");
+  });
+
   it("survives markdown fences around the program (weak-model defense)", async () => {
     const fenced = "```javascript\n" + GOOD_PROGRAM.trim() + "\n```";
     const res = await call("/plan", planRequest(), testEnv({ AI: ai(fenced) }));
