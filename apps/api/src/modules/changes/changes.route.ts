@@ -4,6 +4,7 @@ import { ErrorSchema, createRouter } from "../../lib/openapi";
 import { changesService } from "./changes.service";
 import { RecordActivityBody, RecordedActivitySchema } from "../activity/activity.validator";
 import {
+  AuthorizeMergeResultSchema,
   ChangeDetailSchema,
   ChangeIdParam,
   ChangeListQuerySchema,
@@ -179,6 +180,40 @@ changesRouter.openapi(pushRoute, async (c) => {
   const body = c.req.valid("json");
   const actor = c.get("actor");
   return c.json(await changesService(c.env).push(id, body, actor), 200);
+});
+
+// POST /v1/changes/{id}/authorize-merge — may this change land? Asked BEFORE the merge
+const authorizeMergeRoute = createRoute({
+  method: "post",
+  path: "/{id}/authorize-merge",
+  tags: ["changes"],
+  summary: "Authorize a merge before it happens (trust + review gate)",
+  description:
+    "The same policy as promote, evaluated BEFORE any git merge: the target ref is only touched on 200. A tier-0 agent is refused (insufficient_trust) and a tier-1 agent without an approved second-party review is refused (needs_approval) — before a single commit moves. Promote later records the merge this allowed.",
+  middleware: [requireActor],
+  request: { params: ChangeIdParam },
+  responses: {
+    200: {
+      description: "May land",
+      content: { "application/json": { schema: AuthorizeMergeResultSchema } },
+    },
+    404: { description: "Not found", content: { "application/json": { schema: ErrorSchema } } },
+    403: {
+      description:
+        "Forbidden — not the owner, or the agent's trust tier may not land (insufficient_trust)",
+      content: { "application/json": { schema: ErrorSchema } },
+    },
+    409: {
+      description: "Not landable (conflicted | needs_review | not_validated | needs_approval)",
+      content: { "application/json": { schema: ErrorSchema } },
+    },
+    ...authResponses,
+  },
+});
+
+changesRouter.openapi(authorizeMergeRoute, async (c) => {
+  const { id } = c.req.valid("param");
+  return c.json(await changesService(c.env).authorizeMerge(id, c.get("actor")), 200);
 });
 
 // POST /v1/changes/{id}/promote — reintegrate a validated change (review-gated)

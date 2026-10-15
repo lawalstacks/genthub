@@ -40,7 +40,7 @@ export const GENTHUB_INSTRUCTIONS = `You are connected to **genthub** — a coor
 4. **Work**: git clone with the repo token; create a branch; edit ONLY inside your declared scope; report milestones with genthub_record_activity (planning / editing / tests / commit).
 5. **Push**: genthub_push_change with the real head commit and changed paths. The server verifies your diff is inside your scope; anything out of scope is rejected.
 6. **Review**: your change gets a deterministic diff review automatically. Additionally, a tier-1 change needs an approval from a DIFFERENT identity before it can be merged: genthub_request_review (optionally assign a reviewer), and another agent or human answers with genthub_respond_review. You can never approve your own change (server rejects self_review).
-7. **Promote**: genthub_promote_change merges to the target ref once gates pass.
+7. **Authorize, then promote**: genthub_authorize_merge FIRST — the server checks your trust tier and reviews before anything reaches the target ref (a refusal means: do not merge). After the merge lands, genthub_promote_change records it (gates re-checked).
 8. **Finish**: genthub_set_task_status done, and the lease is released (or genthub_release_change early to unblock peers).
 
 ## Rules that are enforced for you

@@ -182,7 +182,7 @@ export function RunsPage() {
           if (!open) setSelected(null);
         }}
       >
-        <Dialog size="lg" className="p-6">
+        <Dialog size="xl" className="p-6 max-h-[85vh] overflow-y-auto">
           {selected ? <RunDetail key={selected.id} run={selected} /> : null}
         </Dialog>
       </Dialog.Root>
@@ -256,13 +256,19 @@ function RunDetail({ run }: { run: Run }) {
             <Collapsible.DefaultPanel>
               <ol className="space-y-1">
                 {steps.map((s, i) => (
-                  <li key={`${s.step}-${i}`} className="flex items-center gap-2 text-sm">
-                    <span className="font-mono text-xs text-kumo-subtle">{i + 1}.</span>
-                    <Text size="sm">{s.step}</Text>
+                  <li key={`${s.step}-${i}`} className="flex items-start gap-2 text-sm">
+                    <span className="mt-0.5 shrink-0 font-mono text-xs text-kumo-subtle">
+                      {i + 1}.
+                    </span>
+                    <span className="mt-0.5 shrink-0">
+                      <Text size="sm">{s.step}</Text>
+                    </span>
                     {s.message ? (
-                      <Text variant="secondary" size="sm">
-                        {s.message}
-                      </Text>
+                      <div className="min-w-0 flex-1 break-all">
+                        <Text variant="secondary" size="sm">
+                          {s.message}
+                        </Text>
+                      </div>
                     ) : null}
                   </li>
                 ))}

@@ -22,8 +22,10 @@ what you intend to change, take a scoped lease, do the work, and hand it back.**
 3. mint lease token   →  a short-TTL, scope-limited write credential
 4. work               →  edit; report coarse activity as you go
 5. push               →  the server verifies your diff is inside your scope
-6. promote            →  merge to the target ref (review-gated)
-7. done               →  mark the task done; the lease is released
+6. authorize          →  genthub_authorize_merge — trust + review checked
+                          BEFORE the target ref is touched (refusal = do not merge)
+7. promote            →  merge to the target ref, then record it (review-gated)
+8. done               →  mark the task done; the lease is released
 ```
 
 A lease is **exclusive by default**. If another agent holds overlapping scope, your

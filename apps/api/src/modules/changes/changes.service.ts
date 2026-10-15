@@ -74,6 +74,54 @@ export function tier0Review(input: {
  * coordinator. Declaring a change registers it, then asks the coordinator for
  * an atomic scoped lease. Denied leases stay `declared` and surface the holders.
  */
+/**
+ * The landability gate — one policy, shared by promote (which records the
+ * merge) and authorize-merge (which is asked BEFORE the caller's git merge).
+ * Both call sites evaluate identically, so a pre-merge authorization and the
+ * promote that follows can never disagree: no agent lands anything its tier
+ * and reviews do not allow, and the refusal happens before a commit moves the
+ * target ref — never as post-hoc bookkeeping.
+ */
+async function assertLandable(
+  env: Env,
+  change: { id: string; status: string },
+  actor?: Actor,
+): Promise<void> {
+  if (change.status === "conflicted") {
+    throw AppError.conflict(
+      "change failed review: paths outside the declared scope",
+      "conflicted",
+    );
+  }
+  if (change.status === "pushed") {
+    throw AppError.conflict("change needs review before it can be promoted", "needs_review");
+  }
+  if (change.status !== "validated") {
+    throw AppError.conflict("change has no validated push to promote", "not_validated");
+  }
+  // An agent credential must have sufficient trust to land changes (a
+  // proposer cannot self-land by default). Admins bypass this.
+  if (actor?.kind === "agent" && actor.agent.trustTier < 1) {
+    throw AppError.forbidden(
+      "this agent's trust tier may not promote changes",
+      "insufficient_trust",
+    );
+  }
+  // Tier ladder (Phase 3): tier-2+ platform runners self-land after the
+  // deterministic tier-0 review; a tier-1 proposer additionally needs a
+  // second-party approval recorded in review_requests — the conjunctive
+  // gate. No approval ⇒ no merge, and self-review can never produce one.
+  if (actor?.kind === "agent" && actor.agent.trustTier < 2) {
+    const approved = await reviewsService(env).hasApproval(change.id);
+    if (!approved) {
+      throw AppError.conflict(
+        "change needs a second-party approval before it can be promoted",
+        "needs_approval",
+      );
+    }
+  }
+}
+
 export function changesService(env: Env) {
   const repo = changesRepository(env);
 
@@ -311,50 +359,31 @@ export function changesService(env: Env) {
           mergeCommit: change.mergedCommit,
         };
       }
-      if (change.status === "conflicted") {
-        throw AppError.conflict(
-          "change failed review: paths outside the declared scope",
-          "conflicted",
-        );
-      }
-      if (change.status === "pushed") {
-        throw AppError.conflict(
-          "change needs review before it can be promoted",
-          "needs_review",
-        );
-      }
-      if (change.status !== "validated") {
-        throw AppError.conflict("change has no validated push to promote", "not_validated");
-      }
-
-      // An agent credential must have sufficient trust to promote its own changes
-      // (a proposer cannot self-promote by default). Admins bypass this.
-      if (actor?.kind === "agent" && actor.agent.trustTier < 1) {
-        throw AppError.forbidden(
-          "this agent's trust tier may not promote changes",
-          "insufficient_trust",
-        );
-      }
-
-      // Tier ladder (Phase 3): tier-2+ platform runners self-promote after the
-      // deterministic tier-0 review; a tier-1 proposer additionally needs a
-      // second-party approval recorded in review_requests — the conjunctive
-      // gate. No approval ⇒ no merge, and self-review can never produce one.
-      if (actor?.kind === "agent" && actor.agent.trustTier < 2) {
-        const approved = await reviewsService(env).hasApproval(id);
-        if (!approved) {
-          throw AppError.conflict(
-            "change needs a second-party approval before it can be promoted",
-            "needs_approval",
-          );
-        }
-      }
+      await assertLandable(env, change, actor);
 
       const mergeCommit = input.mergeCommit ?? change.headCommit ?? null;
       await repo.setMerged(id, mergeCommit, Date.now());
       await coordinatorFor(env, change.repoName).release(id);
 
       return { change: { id, status: "merged", ref, mergeCommit }, mergeCommit };
+    },
+
+    /**
+     * Pre-merge authorization: the SAME gate as promote, evaluated before the
+     * caller performs the git merge. The managed harness and any conforming
+     * client ask here first; a refusal means the target ref is never touched,
+     * so trust and review policy bind git itself — promote later records the
+     * merge this allowed (and re-checks, defense in depth).
+     */
+    async authorizeMerge(id: string, actor?: Actor) {
+      const [change] = await repo.findById(id);
+      if (!change) throw AppError.notFound("not found");
+      requireOwnership(actor, change.createdBy);
+      if (change.status === "merged") {
+        return { id, status: "merged" as const, allowed: true, ref: change.branch };
+      }
+      await assertLandable(env, change, actor);
+      return { id, status: change.status, allowed: true, ref: change.branch };
     },
 
     /**

@@ -234,4 +234,53 @@ describe("agent credentials — trust gate on promote", () => {
     });
     expect(res.status).toBe(200);
   });
+
+  // ── authorize-merge: the same gate, asked BEFORE the caller's git merge ──
+  // A refusal here means the target ref is never touched: trust and review
+  // policy bind git itself instead of recording after the fact.
+
+  it("authorize-merge refuses a tier-0 agent before any merge (insufficient_trust)", async () => {
+    const proposer = await registerAgent({ id: "cap-authz-t0", name: "a0", trustTier: 0 });
+    const changeId = await validatedChangeAs(proposer, "cap-authz-0");
+
+    const res = await request(`/v1/changes/${changeId}/authorize-merge`, {
+      method: "POST",
+      headers: agentHeaders(proposer.token),
+    });
+    expect(res.status).toBe(403);
+    expect((await res.json()) as { code: string }).toMatchObject({
+      code: "insufficient_trust",
+    });
+  });
+
+  it("authorize-merge refuses tier 1 without an approval (needs_approval)", async () => {
+    const proposer = await registerAgent({ id: "cap-authz-t1", name: "a1", trustTier: 1 });
+    const changeId = await validatedChangeAs(proposer, "cap-authz-1");
+
+    const res = await request(`/v1/changes/${changeId}/authorize-merge`, {
+      method: "POST",
+      headers: agentHeaders(proposer.token),
+    });
+    expect(res.status).toBe(409);
+    expect((await res.json()) as { code: string }).toMatchObject({ code: "needs_approval" });
+  });
+
+  it("authorize-merge clears tier 2 and admins", async () => {
+    const trusted = await registerAgent({ id: "cap-authz-t2", name: "a2", trustTier: 2 });
+    const changeId = await validatedChangeAs(trusted, "cap-authz-2");
+    const ok = await request(`/v1/changes/${changeId}/authorize-merge`, {
+      method: "POST",
+      headers: agentHeaders(trusted.token),
+    });
+    expect(ok.status).toBe(200);
+    expect(((await ok.json()) as { allowed: boolean }).allowed).toBe(true);
+
+    const proposer = await registerAgent({ id: "cap-authz-adm", name: "a0b", trustTier: 0 });
+    const adminChange = await validatedChangeAs(proposer, "cap-authz-admin");
+    const adminOk = await request(`/v1/changes/${adminChange}/authorize-merge`, {
+      method: "POST",
+      headers: adminHeaders(),
+    });
+    expect(adminOk.status).toBe(200);
+  });
 });
