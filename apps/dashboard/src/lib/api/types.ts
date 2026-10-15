@@ -372,3 +372,19 @@ export interface ReviewRequest {
   createdAt: number;
   respondedAt: number | null;
 }
+
+/** Supervisor (Thinker) connection — hosted-Thinker bridge or worker env. */
+export interface SupervisorSettings {
+  connected: boolean;
+  thinkerUrl: string | null;
+  bridgeTokenSet: boolean;
+  source: "settings" | "env" | null;
+  updatedAt: number | null;
+}
+
+/** One persisted operator↔Thinker turn (replayed from the Thinker). */
+export interface CothinkTurn {
+  role: "user" | "thinker";
+  text: string;
+  at: number;
+}

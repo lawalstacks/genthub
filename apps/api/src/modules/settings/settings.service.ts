@@ -5,6 +5,8 @@ import type {
   ModelSettings,
   ModelSettingsBody,
   RunModelConfig,
+  SupervisorSettings,
+  SupervisorSettingsBody,
 } from "./settings.validator";
 
 /** Fallback used whenever no custom endpoint is configured. */
@@ -20,6 +22,8 @@ export const DEFAULT_AI_MODEL = "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
 
 /** The one settings document this module owns. */
 const MODEL_KEY = "model";
+/** The supervisor-connection document (hosted-Thinker bridge). */
+const SUPERVISOR_KEY = "supervisor";
 
 /** The stored document. Every field optional; absent/empty = unset. */
 interface StoredModel {
@@ -28,6 +32,12 @@ interface StoredModel {
   apiKey?: string;
   providerLabel?: string;
   aiModel?: string;
+}
+
+/** The stored supervisor connection. */
+interface StoredSupervisor {
+  thinkerUrl?: string;
+  bridgeToken?: string;
 }
 
 /** Trim + treat empty as unset. */
@@ -80,6 +90,37 @@ export function settingsService(env: Env) {
       providerLabel: clean(stored.providerLabel) ?? null,
       apiKeySet: clean(stored.apiKey) !== undefined,
       aiModel: clean(stored.aiModel) ?? DEFAULT_AI_MODEL,
+      updatedAt,
+    };
+  }
+
+  async function readSupervisor(): Promise<{
+    row: { v: string; createdBy: string | null; updatedAt: number } | undefined;
+    stored: StoredSupervisor;
+  }> {
+    const [row] = await repo.get(SUPERVISOR_KEY);
+    if (!row) return { row: undefined, stored: {} };
+    try {
+      return { row, stored: JSON.parse(row.v) as StoredSupervisor };
+    } catch {
+      return { row, stored: {} };
+    }
+  }
+
+  /** Public view of a stored supervisor document — the token is never returned. */
+  function viewSupervisor(
+    stored: StoredSupervisor,
+    updatedAt: number | null,
+  ): SupervisorSettings {
+    const url = clean(stored.thinkerUrl) ?? null;
+    const tokenSet = clean(stored.bridgeToken) !== undefined;
+    const envSource = clean(env.THINKER_URL) && clean(env.LEDGER_TOKEN);
+    const settingsSource = url !== null && tokenSet;
+    return {
+      connected: settingsSource || Boolean(envSource),
+      thinkerUrl: url,
+      bridgeTokenSet: tokenSet,
+      source: settingsSource ? "settings" : envSource ? "env" : null,
       updatedAt,
     };
   }
@@ -175,6 +216,90 @@ export function settingsService(env: Env) {
         return { mode: "custom", baseUrl, model, ...(key ? { apiKey: key } : {}) };
       }
       return { mode: "workers-ai", model: clean(stored.aiModel) ?? DEFAULT_AI_MODEL };
+    },
+
+    /* ── Supervisor connection (hosted-Thinker bridge) ────────────────── */
+
+    /** Public view — the token is never returned, only "set". */
+    async getSupervisor(): Promise<SupervisorSettings> {
+      const { row, stored } = await readSupervisor();
+      const url = clean(stored.thinkerUrl) ?? null;
+      const tokenSet = clean(stored.bridgeToken) !== undefined;
+      const envSource = clean(env.THINKER_URL) && clean(env.LEDGER_TOKEN);
+      const settingsSource = url !== null && tokenSet;
+      return {
+        connected: settingsSource || Boolean(envSource),
+        thinkerUrl: url,
+        bridgeTokenSet: tokenSet,
+        source: settingsSource ? "settings" : envSource ? "env" : null,
+        updatedAt: row?.updatedAt ?? null,
+      };
+    },
+
+    /**
+     * Write the connection (patch semantics: omit keeps, "" clears).
+     * Agents are always denied — pointing the relay at their own server
+     * would hijack the operator's conversation.
+     */
+    async setSupervisor(input: SupervisorSettingsBody, actor: Actor): Promise<SupervisorSettings> {
+      if (actor.kind === "agent") {
+        throw AppError.forbidden("agents cannot change the supervisor connection", "not_owner");
+      }
+      const { row, stored: existing } = await readSupervisor();
+      if (row && !isOwner(actor, row.createdBy)) {
+        throw AppError.forbidden(
+          "only the owner of the supervisor connection can change it",
+          "not_owner",
+        );
+      }
+      const thinkerUrl =
+        input.thinkerUrl === undefined ? clean(existing.thinkerUrl) : clean(input.thinkerUrl);
+      const bridgeToken =
+        input.bridgeToken === undefined ? clean(existing.bridgeToken) : clean(input.bridgeToken);
+      if (thinkerUrl && !isHttpUrl(thinkerUrl)) {
+        throw AppError.badRequest("thinkerUrl must be an http(s) URL", "invalid_settings");
+      }
+      if (!thinkerUrl && bridgeToken) {
+        throw AppError.badRequest("bridgeToken requires thinkerUrl", "invalid_settings");
+      }
+
+      const next: StoredSupervisor = {};
+      if (thinkerUrl) next.thinkerUrl = thinkerUrl;
+      if (bridgeToken) next.bridgeToken = bridgeToken;
+
+      const now = Date.now();
+      const empty = Object.keys(next).length === 0;
+      if (empty) {
+        await repo.del(SUPERVISOR_KEY);
+      } else {
+        await repo.put({
+          k: SUPERVISOR_KEY,
+          v: JSON.stringify(next),
+          createdBy: row ? row.createdBy : createdByOf(actor) ?? null,
+          updatedAt: now,
+        });
+      }
+      return viewSupervisor(next, empty ? null : now);
+    },
+
+    /**
+     * Resolution used by the cothink relay. Strict pairs — settings document
+     * first (dashboard-configured hosted Thinker), then worker env (own
+     * deployment). Neither half-combined, so behavior is predictable.
+     */
+    async supervisorConnection(): Promise<{
+      url: string | undefined;
+      token: string | undefined;
+      source: "settings" | "env" | "none";
+    }> {
+      const { stored } = await readSupervisor();
+      const url = clean(stored.thinkerUrl);
+      const token = clean(stored.bridgeToken);
+      if (url && token) return { url, token, source: "settings" };
+      const envUrl = clean(env.THINKER_URL);
+      const envToken = clean(env.LEDGER_TOKEN);
+      if (envUrl && envToken) return { url: envUrl, token: envToken, source: "env" };
+      return { url: undefined, token: undefined, source: "none" };
     },
   };
 }

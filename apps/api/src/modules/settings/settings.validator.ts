@@ -74,3 +74,53 @@ export const RunModelSchema = z
 export type ModelSettingsBody = z.infer<typeof ModelSettingsBody>;
 export type ModelSettings = z.infer<typeof ModelSettingsSchema>;
 export type RunModelConfig = z.infer<typeof RunModelSchema>;
+export type SupervisorSettingsBody = z.infer<typeof SupervisorSettingsBody>;
+export type SupervisorSettings = z.infer<typeof SupervisorSettingsSchema>;
+
+/**
+ * Hosted-Thinker connection — the self-serve supervisor hookup.
+ *
+ * Self-hosters cannot deploy the Thinker themselves (it ships with the
+ * platform, not the public repo), so the Cothink panel offers a URL +
+ * bridge-token connect flow: this stores where the API relays cothink
+ * turns to, and the credential it uses. The token is write-only here,
+ * exactly like the BYOK model key. Worker env (THINKER_URL +
+ * LEDGER_TOKEN) remains the fallback when no settings document exists.
+ */
+export const SupervisorSettingsBody = z
+  .object({
+    thinkerUrl: z
+      .string()
+      .max(500)
+      .optional()
+      .describe('Thinker Worker base URL, e.g. https://genthub-thinker.example.workers.dev — "" clears'),
+    bridgeToken: z
+      .string()
+      .max(500)
+      .optional()
+      .describe('The LEDGER_TOKEN shared with that Thinker. Omit keeps the stored one; "" clears it; never returned'),
+  })
+  .openapi("SupervisorSettingsInput");
+
+export const SupervisorSettingsSchema = z
+  .object({
+    connected: z.boolean().describe("A Thinker URL + token are configured (settings or worker env)"),
+    thinkerUrl: z.string().nullable().describe("Dashboard-configured URL (null = not set here)"),
+    bridgeTokenSet: z.boolean().describe("Whether a bridge token is stored (never the token itself)"),
+    source: z.enum(["settings", "env"]).nullable().describe("settings = dashboard-configured; env = worker secrets"),
+    updatedAt: z.number().nullable(),
+  })
+  .openapi("SupervisorSettings");
+
+/** One persisted operator↔Thinker turn. */
+export const CothinkTurnSchema = z
+  .object({
+    role: z.enum(["user", "thinker"]),
+    text: z.string(),
+    at: z.number(),
+  })
+  .openapi("CothinkTurn");
+
+export const CothinkHistorySchema = z
+  .object({ turns: z.array(CothinkTurnSchema) })
+  .openapi("CothinkHistory");

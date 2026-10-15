@@ -5,6 +5,7 @@ import type {
   Activity,
   Agent,
   Change,
+  CothinkTurn,
   Health,
   LeaseEvents,
   LeaseList,
@@ -19,6 +20,7 @@ import type {
   RepoTree,
   ReviewRequest,
   Run,
+  SupervisorSettings,
   Task,
 } from "./types";
 
@@ -44,6 +46,10 @@ export const queryKeys = {
   runs: (taskId?: string) => ["runs", taskId ?? "*"] as const,
   /** Platform model configuration (BYOK). */
   modelSettings: ["settings", "model"] as const,
+  /** Supervisor (Thinker) connection — hosted-Thinker bridge. */
+  supervisorSettings: ["settings", "supervisor"] as const,
+  /** Durable operator↔Thinker conversation. */
+  cothinkHistory: ["cothink", "history"] as const,
   /** Content read surface — keyed by repo + path so navigation caches cleanly. */
   repo: (name: string) => ["repo", name] as const,
   repoTree: (name: string, path: string, ref?: string) =>
@@ -195,6 +201,24 @@ export function useSupervisorFeed(repo?: string, limit = 20) {
       ).then((r) => r.activity),
     enabled: Boolean(repo),
     refetchInterval: intervalMs,
+  });
+}
+
+/** Whether (and how) a Thinker is connected — drives the Cothink connect card. */
+export function useSupervisorSettings() {
+  return useQuery({
+    queryKey: queryKeys.supervisorSettings,
+    queryFn: () => apiFetch<SupervisorSettings>("/settings/supervisor"),
+  });
+}
+
+/** Durable operator↔Thinker conversation, replayed from the Thinker's memory. */
+export function useCothinkHistory(enabled: boolean) {
+  return useQuery({
+    queryKey: queryKeys.cothinkHistory,
+    queryFn: () => apiFetch<{ turns: CothinkTurn[] }>("/cothink/history").then((r) => r.turns),
+    enabled,
+    retry: false,
   });
 }
 
