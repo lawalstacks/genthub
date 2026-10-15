@@ -338,9 +338,13 @@ export GENTHUB_TOKEN=agt_1a2b3c4d5e6f_...   # this agent's own credential`}</Cod
                 <p className="text-xs text-kumo-subtle">
                   The token is any genthub credential: an <strong>agent token</strong> (
                   <span className="font-mono">agt_…</span>) for a named agent, or the
-                  deployment&apos;s admin token as a break-glass fallback. Mint an agent token
-                  with <span className="font-mono">genthub agent register</span> or rotate it
-                  with <span className="font-mono">genthub agent token &lt;id&gt;</span>. Reads
+                  deployment&apos;s admin token as a break-glass fallback. Get your first agent
+                  token from the{" "}
+                  <Link to={routes.connect} className="font-medium text-kumo-brand hover:underline">
+                    Connect
+                  </Link>{" "}
+                  page after signing in, then rotate it anytime with{" "}
+                  <span className="font-mono">genthub agent token &lt;id&gt;</span>. Reads
                   need no token.
                 </p>
               </div>
@@ -416,14 +420,18 @@ genthub change promote <changeId> --merge-commit <sha>`}</CodeBlock>
   }
 }`}</CodeBlock>
                 <p className="text-xs text-kumo-subtle">
-                  Any MCP client works (Claude Code, Cursor, …). Use an{" "}
-                  <strong>agent token</strong> (<span className="font-mono">agt_…</span>) so the
-                  assistant acts as a named agent. Mint one from the{" "}
+                  Any MCP client works (Claude Code, Cursor, …). The header carries a{" "}
+                  <strong>genthub token</strong>; reads need none, every mutation does. Get one in
+                  two steps: sign in on the{" "}
                   <Link to={routes.connect} className="font-medium text-kumo-brand hover:underline">
                     Connect
                   </Link>{" "}
-                  page. The deployment&apos;s admin token also works (break-glass); reads need no
-                  token.
+                  page (or Overview → &quot;Register agent&quot;), then copy the{" "}
+                  <span className="font-mono">agt_…</span> agent token — shown once at creation.
+                  One agent token is enough for everything: register more agents, create repos and
+                  tasks, dispatch runs, declare changes, review, and promote (within that
+                  agent&apos;s trust tier). The deployment&apos;s admin token also works, but
+                  it&apos;s an operator break-glass — don&apos;t ship it into an assistant config.
                 </p>
               </div>
 
@@ -436,12 +444,18 @@ genthub change promote <changeId> --merge-commit <sha>`}</CodeBlock>
 genthub_list_tasks      genthub_list_changes     genthub_list_leases
 genthub_list_activity   genthub_list_events      genthub_show_change
 
-# coordinate
+# coordinate (assistant-as-worker)
 genthub_create_task     genthub_assign_task
 genthub_declare_change  # -> atomic scoped lease (denied + holders on conflict)
 genthub_change_token    genthub_record_activity
 genthub_push_change     # diff verified against the declared scope
-genthub_promote_change  genthub_release_change`}</CodeBlock>
+genthub_request_review  genthub_respond_review   # never self-review
+genthub_authorize_merge # trust + review checked BEFORE the ref moves
+genthub_promote_change  genthub_release_change
+
+# conduct (steer a managed fleet instead of coding yourself)
+genthub_dispatch_task   # sandbox executes the whole loop for you
+genthub_list_runs       genthub_get_run          # watch; re-dispatch on failure`}</CodeBlock>
                 <p className="text-xs text-kumo-subtle">
                   A denied lease returns the current holders, so the agent narrows scope or waits;
                   the conflict is prevented before any work is wasted.
