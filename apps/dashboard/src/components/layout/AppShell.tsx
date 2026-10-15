@@ -13,6 +13,7 @@ import { NAV } from "./nav";
 import { ApiStatus } from "./ApiStatus";
 import { LiveStatus } from "./LiveStatus";
 import { CommandMenu } from "./CommandMenu";
+import { CothinkPanel } from "./CothinkPanel";
 import { RepoPicker } from "./RepoPicker";
 import { SignInDialog } from "./SignInDialog";
 import { ThemeToggle } from "./ThemeToggle";
@@ -109,6 +110,7 @@ export function AppShell() {
             <CommandMenu />
           </div>
           <div className="ml-auto flex shrink-0 items-center gap-1.5 sm:gap-2">
+            <CothinkPanel />
             {status === "ready" && !user ? (
               <Button
                 variant="secondary"

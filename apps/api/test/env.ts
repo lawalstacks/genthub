@@ -19,6 +19,7 @@ export function testEnv(): Env {
     ARTIFACTS: new FakeArtifacts() as unknown as Artifacts,
     COORDINATOR: runtime.COORDINATOR,
     ADMIN_TOKEN: runtime.ADMIN_TOKEN,
+    LEDGER_TOKEN: (runtime as unknown as { LEDGER_TOKEN?: string }).LEDGER_TOKEN,
     ENVIRONMENT: runtime.ENVIRONMENT,
     SESSION_SECRET:
       (runtime as unknown as { SESSION_SECRET?: string }).SESSION_SECRET ?? "test-session-secret",

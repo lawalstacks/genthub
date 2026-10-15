@@ -38,6 +38,8 @@ export const queryKeys = {
   activity: (repo?: string, limit = 50) => ["activity", repo ?? "*", limit] as const,
   /** Prefix for the activity cache regardless of limit — used for invalidation. */
   activityRoot: (repo?: string) => ["activity", repo ?? "*"] as const,
+  /** The platform supervisor's stream (Cothink) — under the activity prefix so repo-stream invalidation covers it. */
+  supervisor: (repo: string) => ["activity", repo, "supervisor"] as const,
   /** Managed runs — keyed by optional task filter. */
   runs: (taskId?: string) => ["runs", taskId ?? "*"] as const,
   /** Platform model configuration (BYOK). */
@@ -177,6 +179,20 @@ export function useActivity(repo?: string, limit = 50) {
     queryKey: queryKeys.activity(repo, limit),
     queryFn: () =>
       apiFetch<{ activity: Activity[] }>(`/activity${qs({ repo, limit })}`).then((r) => r.activity),
+    enabled: Boolean(repo),
+    refetchInterval: intervalMs,
+  });
+}
+
+/** The platform supervisor's stream for a repo — supervisor.* verdicts/notes (Cothink panel). */
+export function useSupervisorFeed(repo?: string, limit = 20) {
+  const { intervalMs } = useLive();
+  return useQuery({
+    queryKey: queryKeys.supervisor(repo ?? "*"),
+    queryFn: () =>
+      apiFetch<{ activity: Activity[] }>(
+        `/activity${qs({ repo, type: "supervisor.", limit })}`,
+      ).then((r) => r.activity),
     enabled: Boolean(repo),
     refetchInterval: intervalMs,
   });

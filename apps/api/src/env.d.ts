@@ -22,6 +22,13 @@ interface EmailSenderLike {
 declare global {
   interface Env {
     ADMIN_TOKEN: string;
+    /**
+     * The platform supervisor's credential (the Thinker). Bearer-matching it
+     * resolves the `supervisor` actor — same powers as admin, used for the
+     * notify write path and Thinker-side ledger reads. Shared secret with
+     * the genthub-thinker worker.
+     */
+    LEDGER_TOKEN?: string;
     /** Signing key for session cookies. Required for auth providers. */
     SESSION_SECRET?: string;
     /** Verified sender for the Email Sending API, e.g. "no-reply@example.com". */
@@ -31,6 +38,9 @@ declare global {
     /** Overrides the default prod callback URL for the GitHub OAuth app. */
     GITHUB_REDIRECT_URI?: string;
     SEND_EMAIL?: EmailSenderLike;
+    LEDGER_TOKEN?: string;
+    /** Base URL of the Thinker worker (cothink relay); prod default when unset. */
+    THINKER_URL?: string;
     /** Queue of admitted managed runs (produced on dispatch). */
     RUN_QUEUE: Queue<{ runId: string }>;
     /** Durable Workflow that executes one managed run. */

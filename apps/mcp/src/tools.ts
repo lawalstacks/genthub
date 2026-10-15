@@ -465,6 +465,24 @@ export function registerTools(server: McpServer, api: ApiClient): void {
   );
 
   server.registerTool(
+    "genthub_notify",
+    {
+      description:
+        "Post a supervisor verdict/note/warning into a repo's ledger (the platform supervisor's voice). Lands as supervisor.* activity: the operator's Cothink panel and genthub_list_activity show it instantly. Requires the supervisor (LEDGER_TOKEN) or admin credential — agents record their own milestones with genthub_record_activity.",
+      inputSchema: {
+        repo: z.string(),
+        kind: z.enum(["note", "verdict", "warning"]).optional(),
+        message: z.string(),
+        taskId: z.string().optional(),
+        runId: z.string().optional(),
+        changeId: z.string().optional(),
+        agentId: z.string().optional(),
+      },
+    },
+    (args) => guard(() => api.request("POST", "/v1/notify", args)),
+  );
+
+  server.registerTool(
     "genthub_list_events",
     {
       description: "The coordinator's decision log for a repo (lease.granted / lease.denied / …).",

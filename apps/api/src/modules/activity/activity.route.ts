@@ -24,10 +24,16 @@ const listRoute = createRoute({
 });
 
 activityRouter.openapi(listRoute, async (c) => {
-  const { repo, change, limit } = c.req.valid("query");
+  const { repo, change, type, limit } = c.req.valid("query");
   const svc = activityService(c.env);
   const cap = limit ?? 50;
   if (change) return c.json({ activity: await svc.listForChange(change, cap) }, 200);
-  if (repo) return c.json({ activity: await svc.listForRepo(repo, cap) }, 200);
-  throw AppError.badRequest("provide either ?repo= or ?change=");
+  if (repo) {
+    const events = type
+      ? await svc.listForRepoByType(repo, type, cap)
+      : await svc.listForRepo(repo, cap);
+    return c.json({ activity: events }, 200);
+  }
+  if (type) return c.json({ activity: await svc.listByType(type, cap) }, 200);
+  throw AppError.badRequest("provide ?repo=, ?change=, or ?type=");
 });

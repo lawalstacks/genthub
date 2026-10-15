@@ -21,6 +21,11 @@ export const ActivityListSchema = z
 export const ActivityListQuery = z.object({
   repo: z.string().optional().openapi({ param: { name: "repo", in: "query" } }),
   change: z.string().optional().openapi({ param: { name: "change", in: "query" } }),
+  type: z.string().max(64).optional().openapi({
+    param: { name: "type", in: "query" },
+    description: "Type prefix filter — e.g. `supervisor.` for the platform supervisor's stream.",
+    example: "supervisor.",
+  }),
   limit: z.coerce.number().int().min(1).max(200).optional().openapi({
     param: { name: "limit", in: "query" },
     example: 50,

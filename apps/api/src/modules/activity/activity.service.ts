@@ -85,5 +85,16 @@ export function activityService(env: Env) {
       const rows = await repo.forRepo(repoName, limit);
       return rows.map(toActivity);
     },
+
+    /** The platform supervisor's stream (Cothink panel / genthub_list_activity). */
+    async listByType(type: string, limit: number): Promise<Activity[]> {
+      const rows = await repo.forType(type, limit);
+      return rows.map(toActivity);
+    },
+
+    async listForRepoByType(repoName: string, type: string, limit: number): Promise<Activity[]> {
+      const rows = await repo.forRepoByType(repoName, type, limit);
+      return rows.map(toActivity);
+    },
   };
 }

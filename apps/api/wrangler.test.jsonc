@@ -35,6 +35,7 @@
 
   "vars": {
     "ADMIN_TOKEN": "test-admin-token",
+    "LEDGER_TOKEN": "test-ledger-token",
     "ENVIRONMENT": "test",
     "SESSION_SECRET": "test-session-secret"
   }

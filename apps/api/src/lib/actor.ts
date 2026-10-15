@@ -9,8 +9,10 @@ import { agentsRepository } from "../modules/agents/agents.repository";
 import { parseStringArray } from "./json";
 
 /**
- * Actor identity for mutations. Three ways in, all funneled to a single shape:
+ * Actor identity for mutations. Four ways in, all funneled to a single shape:
  * - Bearer `ADMIN_TOKEN` (break-glass; kept for CLI/scripts/tests)
+ * - Bearer `LEDGER_TOKEN` — the `supervisor` actor (the Thinker, P2): the
+ *   platform-wide authority that steers via the ledger (notify verdicts)
  * - Bearer `agt_…` agent token (a non-human runner acting under its own identity)
  * - A verified `gh_session` cookie (human sign-in via magic link / GitHub)
  *
@@ -19,6 +21,7 @@ import { parseStringArray } from "./json";
  */
 export type Actor =
   | { kind: "admin" }
+  | { kind: "supervisor" }
   | { kind: "user"; user: { id: string; email: string; handle: string; createdAt: number } }
   | {
       kind: "agent";
@@ -38,12 +41,12 @@ export function createdByOf(actor: Actor | undefined): string | undefined {
   return undefined;
 }
 
-/** Ownership rule: admins can do anything; users/agents only mutate rows they created. */
+/** Ownership rule: admins/supervisor can do anything; users/agents only mutate rows they created. */
 export function isOwner(
   actor: Actor | undefined,
   createdBy: string | null | undefined,
 ): boolean {
-  if (actor?.kind === "admin") return true;
+  if (actor?.kind === "admin" || actor?.kind === "supervisor") return true;
   if (actor?.kind === "user") return createdBy === actor.user.id;
   if (actor?.kind === "agent") return createdBy === actor.agent.id;
   return false;
@@ -70,6 +73,11 @@ export async function resolveActor(c: AuthContext): Promise<Actor> {
     if (scheme === "Bearer" && token) {
       if (c.env.ADMIN_TOKEN && timingSafeEqual(token, c.env.ADMIN_TOKEN)) {
         return { kind: "admin" };
+      }
+      // The platform supervisor (the Thinker) — same authority as admin, a
+      // distinct identity so its verdicts are attributable in the ledger.
+      if (c.env.LEDGER_TOKEN && timingSafeEqual(token, c.env.LEDGER_TOKEN)) {
+        return { kind: "supervisor" };
       }
       if (isAgentToken(token)) {
         const parsed = parseAgentToken(token);
