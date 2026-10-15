@@ -41,6 +41,17 @@ export function createdByOf(actor: Actor | undefined): string | undefined {
   return undefined;
 }
 
+/**
+ * Cothink session ownership key (P2 sessions): every thread belongs to exactly
+ * one actor — "user:<uuid>" | "agent:<uuid>" | "admin" | "supervisor". The
+ * panel's session list, and the history lookup behind it, are scoped by this.
+ */
+export function sessionKeyOf(actor: Actor): string {
+  if (actor.kind === "user") return `user:${actor.user.id}`;
+  if (actor.kind === "agent") return `agent:${actor.agent.id}`;
+  return actor.kind; // "admin" | "supervisor"
+}
+
 /** Ownership rule: admins/supervisor can do anything; users/agents only mutate rows they created. */
 export function isOwner(
   actor: Actor | undefined,

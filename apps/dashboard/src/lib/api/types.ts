@@ -388,3 +388,11 @@ export interface CothinkTurn {
   text: string;
   at: number;
 }
+
+/** One cothink session (thread) — the panel's session history row. */
+export interface CothinkSession {
+  id: string;
+  title: string;
+  createdAt: number;
+  updatedAt: number;
+}

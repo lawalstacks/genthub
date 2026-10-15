@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import app from "../src/index";
 import { adminHeaders, testEnv } from "./env";
 
@@ -92,6 +92,78 @@ describe("P2 — supervisor notify (genthub_notify)", () => {
  * P2 — the cothink relay refuses closed: without the supervisor credential
  * configured there is no Thinker to reach, and unit tests never do network.
  */
+/**
+ * P2 sessions — the panel's session list. Runs FIRST against a fresh D1 so
+ * the "no sessions yet" short-circuits are genuine (no Thinker called).
+ */
+describe("P2 — cothink sessions", () => {
+  it("history with no sessions short-circuits to an empty list (200, no Thinker)", async () => {
+    const res = await request("/v1/cothink/history", {
+      method: "GET",
+      headers: adminHeaders(),
+    });
+    // Disconnected deployment, but nothing to replay → never rings the Thinker.
+    expect(res.status).toBe(200);
+    expect(((await res.json()) as { turns: unknown[] }).turns).toEqual([]);
+  });
+
+  it("lists nothing for a fresh actor, then creates and lists a session", async () => {
+    const empty = await request("/v1/cothink/sessions", { headers: adminHeaders() });
+    expect(empty.status).toBe(200);
+    expect(((await empty.json()) as { sessions: unknown[] }).sessions).toEqual([]);
+
+    const created = await request("/v1/cothink/sessions", {
+      method: "POST",
+      headers: adminHeaders(),
+      body: JSON.stringify({ title: "Lane audit" }),
+    });
+    expect(created.status).toBe(200);
+    const row = (await created.json()) as { id: string; title: string; updatedAt: number };
+    expect(row.id).toMatch(/^cs_[0-9a-f]{16}$/);
+    expect(row.title).toBe("Lane audit");
+
+    const list = await request("/v1/cothink/sessions", { headers: adminHeaders() });
+    const sessions = (await list.json()) as { sessions: typeof row[] };
+    expect(sessions.sessions.some((s) => s.id === row.id)).toBe(true);
+  });
+
+  it("replays an owned session's history through the relay (503 disconnected)", async () => {
+    const created = await request("/v1/cothink/sessions", {
+      method: "POST",
+      headers: adminHeaders(),
+      body: JSON.stringify({}),
+    });
+    const { id } = (await created.json()) as { id: string };
+
+    // Owned + has a session, but no connection configured → 503, no network.
+    const res = await request(`/v1/cothink/history?sessionId=${id}`, {
+      headers: adminHeaders(),
+    });
+    expect(res.status).toBe(503);
+    const body = (await res.json()) as { error?: string };
+    expect(body.error).toContain("not connected");
+  });
+
+  it("treats unknown and unowned session ids as missing (404)", async () => {
+    const missing = await request("/v1/cothink/history?sessionId=cs_0000000000000000", {
+      headers: adminHeaders(),
+    });
+    expect(missing.status).toBe(404);
+
+    const chat = await request("/v1/cothink", {
+      method: "POST",
+      headers: adminHeaders(),
+      body: JSON.stringify({ message: "hi", sessionId: "cs_0000000000000000" }),
+    });
+    expect(chat.status).toBe(404);
+  });
+
+  it("requires sign-in for the session list (401)", async () => {
+    const res = await request("/v1/cothink/sessions");
+    expect(res.status).toBe(401);
+  });
+});
+
 describe("P2 — cothink relay", () => {
   it("fails closed when no Thinker is connected (503)", async () => {
     const bare = { ...env, LEDGER_TOKEN: undefined } as typeof env;
@@ -116,15 +188,77 @@ describe("P2 — cothink relay", () => {
     });
     expect(res.status).toBe(401);
   });
+});
 
-  it("history fails closed the same way (503)", async () => {
-    const res = await request("/v1/cothink/history", {
-      method: "GET",
+/**
+ * The full session lifecycle against a MOCKED Thinker: connect via settings,
+ * create → chat (turn relayed, thread auto-titled) → history replayed.
+ * `vi.stubGlobal` keeps every byte off the network.
+ */
+describe("P2 — cothink chat lifecycle (mocked Thinker)", () => {
+  it("relays a turn, titles the thread from it, and replays durable history", async () => {
+    const connect = await request("/v1/settings/supervisor", {
+      method: "PUT",
       headers: adminHeaders(),
+      body: JSON.stringify({ thinkerUrl: "https://thinker.test", bridgeToken: "tok-mock" }),
     });
-    // Authenticated, but test env has no THINKER_URL and no stored
-    // connection → 503, never touching the network.
-    expect(res.status).toBe(503);
+    expect(connect.status).toBe(200);
+
+    const mocked: string[] = [];
+    vi.stubGlobal("fetch", (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input instanceof Request ? input.url : input);
+      mocked.push(url);
+      if (url.includes("/cothink/history")) {
+        return Response.json({
+          turns: [
+            { role: "user", text: "How are the lanes?", at: 1 },
+            { role: "thinker", text: "Lane A is clear; B is stalled.", at: 2 },
+          ],
+        });
+      }
+      return Response.json({ reply: "Standing by." });
+    }) as typeof fetch);
+
+    try {
+      const created = await request("/v1/cothink/sessions", {
+        method: "POST",
+        headers: adminHeaders(),
+        body: JSON.stringify({}),
+      });
+      expect(created.status).toBe(200);
+      const { id } = (await created.json()) as { id: string };
+
+      const post = await request("/v1/cothink", {
+        method: "POST",
+        headers: adminHeaders(),
+        body: JSON.stringify({ message: "How are the lanes?", sessionId: id }),
+      });
+      expect(post.status).toBe(200);
+      expect(((await post.json()) as { reply: string }).reply).toBe("Standing by.");
+      // The relay addressed the session's own Thinker thread.
+      expect(mocked.some((u) => u.startsWith("https://thinker.test/cothink"))).toBe(true);
+
+      // First delivered message named the thread.
+      const list = await request("/v1/cothink/sessions", { headers: adminHeaders() });
+      const sessions = (await list.json()) as { sessions: { id: string; title: string }[] };
+      expect(sessions.sessions.find((s) => s.id === id)?.title).toBe("How are the lanes?");
+
+      // Durable history replays through the same owned thread.
+      const history = await request(`/v1/cothink/history?sessionId=${id}`, {
+        headers: adminHeaders(),
+      });
+      expect(history.status).toBe(200);
+      const { turns } = (await history.json()) as { turns: unknown[] };
+      expect(turns).toHaveLength(2);
+      expect(mocked.some((u) => u.includes("/cothink/history?sessionId=" + id))).toBe(true);
+    } finally {
+      vi.unstubAllGlobals();
+      await request("/v1/settings/supervisor", {
+        method: "PUT",
+        headers: adminHeaders(),
+        body: JSON.stringify({ thinkerUrl: "", bridgeToken: "" }),
+      });
+    }
   });
 });
 

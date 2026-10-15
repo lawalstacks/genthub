@@ -13,7 +13,7 @@ import { NAV } from "./nav";
 import { ApiStatus } from "./ApiStatus";
 import { LiveStatus } from "./LiveStatus";
 import { CommandMenu } from "./CommandMenu";
-import { CothinkPanel } from "./CothinkPanel";
+import { CothinkPanel, CothinkToggle } from "./CothinkPanel";
 import { RepoPicker } from "./RepoPicker";
 import { SignInDialog } from "./SignInDialog";
 import { ThemeToggle } from "./ThemeToggle";
@@ -32,6 +32,9 @@ export function AppShell() {
   const { status, user } = useSession();
 
   const [signInOpen, setSignInOpen] = useState(false);
+  // The cothink column: docked right on desktop (main view animates beside
+  // it), full-width sheet on mobile. State lives here so it survives routes.
+  const [cothinkOpen, setCothinkOpen] = useState(false);
 
   // Follow the coordinator's event stream for the selected repo.
   useRepoStream();
@@ -110,7 +113,10 @@ export function AppShell() {
             <CommandMenu />
           </div>
           <div className="ml-auto flex shrink-0 items-center gap-1.5 sm:gap-2">
-            <CothinkPanel />
+            <CothinkToggle
+              open={cothinkOpen}
+              onToggle={() => setCothinkOpen((o) => !o)}
+            />
             {status === "ready" && !user ? (
               <Button
                 variant="secondary"
@@ -164,6 +170,13 @@ export function AppShell() {
           <Outlet />
         </div>
       </main>
+
+      {/* Docked cothink column — its own grid track; shrinks the view. */}
+      <CothinkPanel
+        open={cothinkOpen}
+        onClose={() => setCothinkOpen(false)}
+        signedIn={Boolean(user)}
+      />
 
       <SignInDialog open={signInOpen} onOpenChange={setSignInOpen} />
     </Sidebar.Provider>

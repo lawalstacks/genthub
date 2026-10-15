@@ -273,3 +273,26 @@ export const reviewRequests = sqliteTable(
     index("idx_review_requests_pending").on(t.status, t.requestedFrom),
   ],
 );
+
+/**
+ * A cothink session — one operator↔Thinker thread (P2 sessions).
+ *
+ * The transcript itself is durable on the Thinker side (DO storage keyed by
+ * session id); this table is only the panel's session list: who owns the
+ * thread, its title (auto-set from the first message), and recency for
+ * ordering. Ownership is `actor_key` — sessions never cross actors.
+ */
+export const cothinkSessions = sqliteTable(
+  "cothink_sessions",
+  {
+    /** Thread id, "cs_" + random — also the Thinker DO name. */
+    id: text("id").primaryKey(),
+    /** Owner: "user:<uuid>" | "agent:<uuid>" | "admin" | "supervisor". */
+    actorKey: text("actor_key").notNull(),
+    /** Display title; "" until the first successful message titles it. */
+    title: text("title").notNull().default(""),
+    createdAt: integer("created_at").notNull(),
+    updatedAt: integer("updated_at").notNull(),
+  },
+  (t) => [index("idx_cothink_sessions_actor").on(t.actorKey, t.updatedAt)],
+);

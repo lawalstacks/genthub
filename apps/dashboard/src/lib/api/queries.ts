@@ -5,6 +5,7 @@ import type {
   Activity,
   Agent,
   Change,
+  CothinkSession,
   CothinkTurn,
   Health,
   LeaseEvents,
@@ -50,6 +51,8 @@ export const queryKeys = {
   supervisorSettings: ["settings", "supervisor"] as const,
   /** Durable operator↔Thinker conversation. */
   cothinkHistory: ["cothink", "history"] as const,
+  /** The signed-in actor's cothink session list. */
+  cothinkSessions: ["cothink", "sessions"] as const,
   /** Content read surface — keyed by repo + path so navigation caches cleanly. */
   repo: (name: string) => ["repo", name] as const,
   repoTree: (name: string, path: string, ref?: string) =>
@@ -213,10 +216,22 @@ export function useSupervisorSettings() {
 }
 
 /** Durable operator↔Thinker conversation, replayed from the Thinker's memory. */
-export function useCothinkHistory(enabled: boolean) {
+export function useCothinkHistory(enabled: boolean, sessionId?: string) {
   return useQuery({
-    queryKey: queryKeys.cothinkHistory,
-    queryFn: () => apiFetch<{ turns: CothinkTurn[] }>("/cothink/history").then((r) => r.turns),
+    queryKey: [...queryKeys.cothinkHistory, sessionId ?? "latest"],
+    queryFn: () =>
+      apiFetch<{ turns: CothinkTurn[] }>(`/cothink/history${qs({ sessionId })}`).then((r) => r.turns),
+    enabled,
+    retry: false,
+  });
+}
+
+/** The signed-in actor's session list — panel session history (pure D1, no Thinker needed). */
+export function useCothinkSessions(enabled: boolean) {
+  return useQuery({
+    queryKey: queryKeys.cothinkSessions,
+    queryFn: () =>
+      apiFetch<{ sessions: CothinkSession[] }>("/cothink/sessions").then((r) => r.sessions),
     enabled,
     retry: false,
   });
