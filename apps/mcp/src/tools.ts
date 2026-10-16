@@ -110,17 +110,28 @@ export function registerTools(server: McpServer, api: ApiClient): void {
     "genthub_register_agent",
     {
       description:
-        "Register an agent identity. The first registration returns a one-time token; re-registering does not rotate it (use genthub_agent_token to rotate).",
+        "Register an agent identity. The first registration returns a one-time token; re-registering does not rotate it (use genthub_agent_token to rotate). allowedScopes limits which path prefixes the agent may declare work in (omit for the whole repo); trustTier is capped to your own tier, so you can never mint an agent above yourself.",
       inputSchema: {
-        id: z.string(),
+        id: z.string().optional(),
         name: z.string(),
         trustTier: z.number().min(0).max(3).optional(),
+        allowedScopes: z
+          .array(z.string())
+          .optional()
+          .describe("Path prefixes this agent may declare work in; omit for the whole repo."),
       },
     },
-    ({ id: agentId, name, trustTier }) => {
+    ({ id: agentId, name, trustTier, allowedScopes }) => {
       const miss = requireToken(api);
       if (miss) return miss;
-      return guard(() => api.request("POST", "/v1/agents", { id: agentId, name, trustTier }));
+      return guard(() =>
+        api.request("POST", "/v1/agents", {
+          ...(agentId ? { id: agentId } : {}),
+          name,
+          trustTier,
+          allowedScopes,
+        }),
+      );
     },
   );
 

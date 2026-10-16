@@ -20,6 +20,7 @@ import {
 import { useLive } from "../../lib/live";
 import { useRepo } from "../../lib/repo-context";
 import { SkeletonLine } from "../ui/Skeleton";
+import { ChatText } from "../ui/ChatText";
 import type { CothinkSession, CothinkTurn } from "../../lib/api/types";
 
 /** Compact relative time for feed/chat rows ("12s", "4m", "2h"). */
@@ -348,15 +349,15 @@ export function CothinkPanel({
                     <span className="text-[10px] uppercase tracking-wide text-kumo-subtle">
                       {t.role === "user" ? "you" : "thinker"} · {ago(t.at)}
                     </span>
-                    <p
-                      className={`mt-0.5 whitespace-pre-wrap break-words rounded-md px-2.5 py-1.5 text-xs ${
-                        t.role === "user"
-                          ? "inline-block bg-kumo-fill text-kumo-strong"
-                          : "inline-block border border-[#ff5e1f]/20 bg-[#ff5e1f]/8 text-kumo-default"
-                      }`}
-                    >
-                      {t.text}
-                    </p>
+                    {t.role === "user" ? (
+                      <p className="mt-0.5 inline-block break-words rounded-md bg-kumo-fill px-2.5 py-1.5 text-xs whitespace-pre-wrap text-kumo-strong">
+                        {t.text}
+                      </p>
+                    ) : (
+                      <div className="mt-0.5 inline-block max-w-full break-words rounded-md border border-[#ff5e1f]/20 bg-[#ff5e1f]/8 px-2.5 py-1.5 text-xs leading-relaxed text-kumo-default">
+                        <ChatText text={t.text} />
+                      </div>
+                    )}
                   </div>
                 ))
               )}
@@ -420,9 +421,9 @@ export function CothinkPanel({
                         <span className="ml-auto text-[10px] text-kumo-subtle">{ago(e.createdAt)}</span>
                       </div>
                       {e.message ? (
-                        <p className="mt-1 whitespace-pre-wrap break-words text-[11px] leading-snug text-kumo-default">
-                          {e.message}
-                        </p>
+                        <div className="mt-1 break-words text-[11px] leading-snug text-kumo-default">
+                          <ChatText text={e.message} />
+                        </div>
                       ) : null}
                     </div>
                   ))
