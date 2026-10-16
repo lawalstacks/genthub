@@ -11,29 +11,37 @@ import {
   MintedTokenSchema,
 } from "./agents.validator";
 
-/** Agent registry. Listing is authenticated; registration is admin-scoped. */
+/** Agent registry. Listing is public; registration is admin-scoped. */
 export const agentsRouter = createRouter();
 
-// GET /v1/agents — list known agents (authenticated)
+/**
+ * Platform-internal identities. The supervisor is the platform's own
+ * machinery, not an agent anyone can pick, dispatch, or assign work to —
+ * so it is never listed, for any caller: anonymous visitor, signed-in user,
+ * agent credential or admin. It acts through its ledger authority, never
+ * through the roster.
+ */
+const INTERNAL_AGENT_IDS = new Set(["thinker"]);
+
+// GET /v1/agents — list known agents (public; internal identities never listed)
 const listRoute = createRoute({
   method: "get",
   path: "/",
   tags: ["agents"],
-  summary: "List known agents (authenticated)",
+  summary: "List known agents (public)",
   description:
-    "The roster is operational data (identities, trust tiers, lanes, live busyness), so it is not public: any signed-in user, agent credential or admin may read it.",
-  middleware: [requireActor],
+    "The working roster, with live busyness. Platform-internal identities (the supervisor) are never listed, for any caller.",
   request: { query: AgentListQuery },
   responses: {
     200: { description: "Agents", content: { "application/json": { schema: AgentListSchema } } },
     400: { description: "Bad request", content: { "application/json": { schema: ErrorSchema } } },
-    401: { description: "Unauthorized", content: { "application/json": { schema: ErrorSchema } } },
   },
 });
 
 agentsRouter.openapi(listRoute, async (c) => {
   const { limit } = c.req.valid("query");
-  return c.json({ agents: await agentsService(c.env).list(limit) }, 200);
+  const agents = await agentsService(c.env).list(limit);
+  return c.json({ agents: agents.filter((a) => !INTERNAL_AGENT_IDS.has(a.id)) }, 200);
 });
 
 // POST /v1/agents — register (or refresh) an agent identity

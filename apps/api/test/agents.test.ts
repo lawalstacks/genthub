@@ -83,9 +83,23 @@ describe("agents — registry read-side", () => {
     expect(Array.isArray(body.agents)).toBe(true);
   });
 
-  it("keeps the roster off the public internet (401 without a credential)", async () => {
-    const res = await request("/v1/agents");
-    expect(res.status).toBe(401);
+  it("never lists the supervisor, for any caller", async () => {
+    // The Thinker is gated platform machinery: no anonymous visitor, and no
+    // signed-in caller either, may see it offered as a pickable agent.
+    await request("/v1/agents", {
+      method: "POST",
+      headers: adminHeaders(),
+      body: JSON.stringify({ id: "thinker", name: "supervisor" }),
+    });
+
+    const anon = await request("/v1/agents");
+    expect(anon.status).toBe(200);
+    const anonBody = (await anon.json()) as { agents: Array<{ id: string }> };
+    expect(anonBody.agents.some((a) => a.id === "thinker")).toBe(false);
+
+    const authed = await request("/v1/agents", { headers: adminHeaders() });
+    const authedBody = (await authed.json()) as { agents: Array<{ id: string }> };
+    expect(authedBody.agents.some((a) => a.id === "thinker")).toBe(false);
   });
 
   it("surfaces agents inserted into D1", async () => {
