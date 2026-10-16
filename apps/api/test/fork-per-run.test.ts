@@ -35,10 +35,12 @@ const queueLog: Array<{ runId: string; forkAtEnqueue: string | null }> = [];
   queueLog.push({ runId: m.runId, forkAtEnqueue: rows[0]?.fork_repo ?? null });
 };
 
+import { forkNameFor } from "../src/lib/fork-name";
+
 const SEED_COMMIT = "c".repeat(40);
 const scope: Scope = { mode: "exclusive", paths: ["src"] };
 
-const forkNameOf = (runId: string) => `run-${runId.replace(/-/g, "")}`;
+const forkNameOf = (repoName: string, runId: string) => forkNameFor({ repoName, runId });
 
 async function seedRepo(name: string, files: Record<string, string>): Promise<void> {
   const res = await request("/v1/repos", {
@@ -88,7 +90,7 @@ async function declareForked(
   });
 }
 
-const forkRepos = () => [...artifacts.repos.keys()].filter((n) => n.startsWith("run-"));
+const forkRepos = () => [...artifacts.repos.keys()].filter((n) => n.includes("-fork-"));
 
 describe("fork-per-run — dispatch isolates every run", () => {
   it("forks the baseline per run, persists it, and enqueues only afterwards", async () => {
@@ -99,7 +101,7 @@ describe("fork-per-run — dispatch isolates every run", () => {
     const res = await dispatch(taskId, { paths: ["src"] });
     expect(res.status).toBe(201);
     const run = ((await res.json()) as { run: { id: string; forkRepo: string | null } }).run;
-    const fork = forkNameOf(run.id);
+    const fork = forkNameOf("fp-baseline", run.id);
     expect(run.forkRepo).toBe(fork);
 
     // Registered in the namespace and carrying the baseline's content.
@@ -148,10 +150,12 @@ describe("fork-per-run — dispatch isolates every run", () => {
     });
     expect(res.status).toBe(201);
     const body = (await res.json()) as {
-      items: Array<{ runId: string }>;
+      items: Array<{ runId: string; agentId: string }>;
     };
 
-    const forks = body.items.map((i) => forkNameOf(i.runId));
+    const forks = body.items.map((i) =>
+      forkNameFor({ repoName: "fp-fleet", agentId: i.agentId, runId: i.runId }),
+    );
     expect(new Set(forks).size).toBe(2);
     for (const f of forks) expect(artifacts.repos.has(f)).toBe(true);
     // Each fork carries the baseline's content independently.
@@ -183,7 +187,7 @@ describe("fork-per-run — declare binds to a verified fork", () => {
     const taskId = await seedTask("forked declare", "fp-declare");
     const dispatched = await dispatch(taskId, { paths: ["src"] });
     const run = ((await dispatched.json()) as { run: { id: string } }).run;
-    const fork = forkNameOf(run.id);
+    const fork = forkNameOf("fp-declare", run.id);
 
     const res = await declareForked(taskId, "fp-declare", fork);
     expect(res.status).toBe(201);
@@ -210,7 +214,7 @@ describe("fork-per-run — declare binds to a verified fork", () => {
     await seedRepo("fp-cross", { "README.md": "# c" });
     const taskA = await seedTask("task a", "fp-cross");
     const dispatched = await dispatch(taskA, { paths: ["src"] });
-    const forkA = forkNameOf(((await dispatched.json()) as { run: { id: string } }).run.id);
+    const forkA = forkNameOf("fp-cross", ((await dispatched.json()) as { run: { id: string } }).run.id);
 
     const taskB = await seedTask("task b", "fp-cross");
     const res = await declareForked(taskB, "fp-cross", forkA);
@@ -247,7 +251,7 @@ describe("fork-per-run — validation and review read the fork", () => {
     await seedRepo("fp-read", { "README.md": "canonical only" });
     const taskId = await seedTask("read the fork", "fp-read");
     const dispatched = await dispatch(taskId, { paths: ["docs"] });
-    const fork = forkNameOf(((await dispatched.json()) as { run: { id: string } }).run.id);
+    const fork = forkNameOf("fp-read", ((await dispatched.json()) as { run: { id: string } }).run.id);
 
     const declared = await declareForked(taskId, "fp-read", fork, {
       mode: "exclusive",
@@ -283,7 +287,7 @@ describe("fork-per-run — validation and review read the fork", () => {
     await seedRepo("fp-evt", { "README.md": "canonical" });
     const taskId = await seedTask("fork event", "fp-evt");
     const dispatched = await dispatch(taskId, { paths: ["src"] });
-    const fork = forkNameOf(((await dispatched.json()) as { run: { id: string } }).run.id);
+    const fork = forkNameOf("fp-evt", ((await dispatched.json()) as { run: { id: string } }).run.id);
 
     const declared = await declareForked(taskId, "fp-evt", fork);
     const change = ((await declared.json()) as { change: { id: string } }).change;

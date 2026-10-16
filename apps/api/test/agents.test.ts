@@ -28,7 +28,7 @@ describe("agents — registry", () => {
     const rows = await queryD1<{ name: string }>("SELECT name FROM agents WHERE id = ?", "agent-arch");
     expect(rows[0]?.name).toBe("architect-agent");
 
-    const list = await request("/v1/agents");
+    const list = await request("/v1/agents", { headers: adminHeaders() });
     const listed = (await list.json()) as { agents: Array<{ id: string }> };
     expect(listed.agents.some((a) => a.id === "agent-arch")).toBe(true);
   });
@@ -76,11 +76,16 @@ describe("agents — registry", () => {
 });
 
 describe("agents — registry read-side", () => {
-  it("lists agents publicly", async () => {
-    const res = await request("/v1/agents");
+  it("lists agents to an authenticated caller", async () => {
+    const res = await request("/v1/agents", { headers: adminHeaders() });
     expect(res.status).toBe(200);
     const body = (await res.json()) as { agents: unknown[] };
     expect(Array.isArray(body.agents)).toBe(true);
+  });
+
+  it("keeps the roster off the public internet (401 without a credential)", async () => {
+    const res = await request("/v1/agents");
+    expect(res.status).toBe(401);
   });
 
   it("surfaces agents inserted into D1", async () => {
@@ -93,14 +98,14 @@ describe("agents — registry read-side", () => {
     const rows = await queryD1<{ id: string }>("SELECT id FROM agents WHERE id = ?", "agent-x");
     expect(rows).toHaveLength(1);
 
-    const res = await request("/v1/agents?limit=5");
+    const res = await request("/v1/agents?limit=5", { headers: adminHeaders() });
     expect(res.status).toBe(200);
     const body = (await res.json()) as { agents: Array<{ id: string; name: string }> };
     expect(body.agents.some((a) => a.id === "agent-x" && a.name === "worker-x")).toBe(true);
   });
 
   it("rejects an out-of-range limit", async () => {
-    expect((await request("/v1/agents?limit=0")).status).toBe(400);
+    expect((await request("/v1/agents?limit=0", { headers: adminHeaders() })).status).toBe(400);
   });
 });
 

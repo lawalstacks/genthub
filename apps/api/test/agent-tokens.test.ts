@@ -43,7 +43,7 @@ describe("agents — credentials", () => {
     const { id, token } = await registerAgent("cred-agent");
     expect(token.startsWith("agt_")).toBe(true);
 
-    const list = await request("/v1/agents");
+    const list = await request("/v1/agents", { headers: adminHeaders() });
     const { agents } = (await list.json()) as {
       agents: Array<Record<string, unknown>>;
     };

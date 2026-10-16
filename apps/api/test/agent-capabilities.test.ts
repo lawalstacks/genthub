@@ -135,7 +135,7 @@ describe("agent credentials — lane enforcement", () => {
     );
     expect(JSON.parse(rows[0].allowed_scopes)).toEqual(["src/api"]);
 
-    const list = await request("/v1/agents");
+    const list = await request("/v1/agents", { headers: adminHeaders() });
     const listed = (await list.json()) as { agents: Array<{ id: string; allowedScopes: string[] }> };
     expect(listed.agents.find((a) => a.id === "cap-lane-row")?.allowedScopes).toEqual(["src/api"]);
   });
@@ -204,20 +204,11 @@ describe("agent credentials — repo-scoped lanes", () => {
 });
 
 describe("agent listing — live busyness", () => {
-  it("derives active leases and in-flight runs per agent from the ledger", async () => {
+  it("derives busy counts from the ledger: open changes + in-flight runs", async () => {
     const busy = await registerAgent({ id: "cap-busy", name: "busy" });
     const idle = await registerAgent({ id: "cap-idle2", name: "idle" });
-
-    // The roster's lease side fans out over canonical repos in the D1 mirror,
-    // so the repo has to exist there (POST /v1/repos records it).
-    const repo = await request("/v1/repos", {
-      method: "POST",
-      headers: adminHeaders(),
-      body: JSON.stringify({ name: "cap-busy-repo" }),
-    });
-    expect(repo.status).toBe(201);
-
     const taskId = await seedTask();
+
     const declared = await request("/v1/changes", {
       method: "POST",
       headers: agentHeaders(busy.token),
@@ -225,11 +216,12 @@ describe("agent listing — live busyness", () => {
         taskId,
         agentId: busy.id,
         repoName: "cap-busy-repo",
-        intent: "hold one lease",
+        intent: "hold one open change",
         scope: { mode: "exclusive", paths: ["src/busy"] },
       }),
     });
     expect(declared.status).toBe(201);
+    const changeId = ((await declared.json()) as { change: { id: string } }).change.id;
 
     // One in-flight run attributed to the agent, inserted directly: the
     // dispatch path would enqueue a real sandbox this test doesn't need.
@@ -244,19 +236,34 @@ describe("agent listing — live busyness", () => {
       Date.now(),
     );
 
-    const list = await request("/v1/agents?limit=200");
-    expect(list.status).toBe(200);
-    const { agents } = (await list.json()) as {
-      agents: Array<{ id: string; activeLeases: number; activeRuns: number }>;
+    const roster = async () => {
+      const list = await request("/v1/agents?limit=200", { headers: adminHeaders() });
+      expect(list.status).toBe(200);
+      const { agents } = (await list.json()) as {
+        agents: Array<{ id: string; activeLeases: number; activeRuns: number }>;
+      };
+      return agents;
     };
 
-    const busyRow = agents.find((a) => a.id === "cap-busy");
+    // Holding: the open change counts as a lease, the running run as a run.
+    const held = await roster();
+    const busyRow = held.find((a) => a.id === "cap-busy");
     expect(busyRow?.activeLeases).toBe(1);
     expect(busyRow?.activeRuns).toBe(1);
-
-    const idleRow = agents.find((a) => a.id === "cap-idle2");
+    const idleRow = held.find((a) => a.id === "cap-idle2");
     expect(idleRow?.activeLeases).toBe(0);
     expect(idleRow?.activeRuns).toBe(0);
+
+    // Releasing the change (status → abandoned, a terminal state) drains the
+    // lease count back to zero — the counts track the ledger, live.
+    const released = await request(`/v1/changes/${changeId}/release`, {
+      method: "POST",
+      headers: agentHeaders(busy.token),
+    });
+    expect(released.status).toBe(200);
+    const after = (await roster()).find((a) => a.id === "cap-busy");
+    expect(after?.activeLeases).toBe(0);
+    expect(after?.activeRuns).toBe(1); // the run row is untouched by release
   });
 });
 

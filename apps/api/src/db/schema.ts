@@ -196,9 +196,10 @@ export const runs = sqliteTable(
     /** JSON: the run input ({ paths, intent, targetRef }). */
     input: text("input"),
     /**
-     * The run's own fork of the baseline (`run-<runIdNoDashes>`), created by
-     * dispatch before the run is enqueued. The sandbox works exclusively in
-     * here; the canonical ref is only written at promote.
+     * The run's own fork of the baseline (`forkNameFor`: `fork-<repo>-<run12>`,
+     * agent included when known), created by dispatch before the run is
+     * enqueued. The sandbox works exclusively in here; the canonical ref is
+     * only written at promote.
      */
     forkRepo: text("fork_repo"),
     /** JSON: the runner result ({ status, head, merge, steps }). */

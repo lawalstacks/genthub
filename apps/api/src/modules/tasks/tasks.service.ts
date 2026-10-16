@@ -1,5 +1,6 @@
 import { AppError } from "../../lib/errors";
 import { isOwner, requireOwnership, createdByOf, type Actor } from "../../lib/actor";
+import { forkNameFor } from "../../lib/fork-name";
 import type { CreateTaskInput } from "./tasks.types";
 import { tasksRepository } from "./tasks.repository";
 import { agentsService } from "../agents/agents.service";
@@ -26,8 +27,10 @@ export const TASK_STATUSES = Object.keys(TASK_TRANSITIONS);
 /**
  * Create the run's fork of the baseline, exactly once per run.
  *
- * The fork name is derived from the run id (`run-<idNoDashes>`), so a retried
- * dispatch reuses the same fork instead of littering the namespace. Artifacts
+ * The fork name is derived from the run id (`forkNameFor`: a readable
+ * `<agent>-fork-<repo>-<run12>`, or `fork-<repo>-<run12>` when the agent is
+ * not yet known), so a retried dispatch reuses the same fork instead of
+ * littering the namespace. Artifacts
  * serializes concurrent forks *per source* (`FORK_IN_PROGRESS`), and a fan-out
  * forks the same baseline N times at once, so failures are retried briefly and
  * an already-existing fork counts as success either way.
@@ -165,8 +168,14 @@ export function tasksService(env: Env) {
 
       // Fork-per-run: the sandbox works exclusively in its own fork; only the
       // lease token writes the canonical ref at promote. The seed guard above
-      // runs first, so an unseeded baseline is never forked.
-      const forkRepo = `run-${run.id.replace(/-/g, "")}`;
+      // runs first, so an unseeded baseline is never forked. The name is
+      // readable (`fork-<repo>-<run12>`, agent included when known) and still
+      // deterministic in the run id, so retries reuse the same fork.
+      const forkRepo = forkNameFor({
+        repoName,
+        agentId: agentId ?? null,
+        runId: run.id,
+      });
       try {
         await ensureRunFork(env, repoName, forkRepo);
       } catch (e) {

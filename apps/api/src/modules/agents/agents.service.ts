@@ -1,4 +1,4 @@
-import { count, inArray } from "drizzle-orm";
+import { count, inArray, notInArray } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { agentsRepository } from "./agents.repository";
 import type { CreateAgentInput } from "./agents.types";
@@ -6,8 +6,7 @@ import { requireOwnership, createdByOf, type Actor } from "../../lib/actor";
 import { mintAgentToken } from "../../lib/agent-auth";
 import { parseStringArray } from "../../lib/json";
 import { AppError } from "../../lib/errors";
-import { runs, repositories } from "../../db/schema";
-import { coordinatorFor } from "../coordinator/coordinator.client";
+import { runs, changes } from "../../db/schema";
 
 /** Agent row shape as exposed to clients — never includes the token hash. */
 export interface PublicAgent {
@@ -55,25 +54,21 @@ function publicAgent(row: AgentRow): PublicAgent {
  * cannot go stale. Both reads aggregate over ACTIVE rows only, so cost tracks
  * live work, not roster size: a thousand idle agents add zero rows.
  *
- * Leases live in each repo's coordinator DO, so that side fans out per REPO
- * (tens, ever) — not per agent (hundreds or thousands). The D1 mirror lists
- * the canonical repos, and a repo that fails to answer contributes nothing:
- * busyness is advisory — the lease gate still denies overlap at declare time.
+ * A change row that is still open holds its agent's lease (declared → leased →
+ * pushed/validated → merged/abandoned; the terminal states are exactly the
+ * ones that release the lease). So one group-by over the changes table is the
+ * count — no fan-out over repos, no second source of truth to drift.
  */
 async function busyLeases(env: Env): Promise<Map<string, number>> {
   const db = drizzle(env.DB);
   const rows = await db
-    .select({ name: repositories.name })
-    .from(repositories)
-    .limit(500);
-  const perRepo = await Promise.all(
-    rows.map((r) => coordinatorFor(env, r.name).listActive().catch(() => [])),
-  );
+    .select({ agentId: changes.agentId, n: count() })
+    .from(changes)
+    .where(notInArray(changes.status, ["merged", "cancelled", "abandoned"]))
+    .groupBy(changes.agentId);
   const counts = new Map<string, number>();
-  for (const active of perRepo) {
-    for (const lease of active) {
-      counts.set(lease.agentId, (counts.get(lease.agentId) ?? 0) + 1);
-    }
+  for (const r of rows) {
+    counts.set(r.agentId, (counts.get(r.agentId) ?? 0) + r.n);
   }
   return counts;
 }

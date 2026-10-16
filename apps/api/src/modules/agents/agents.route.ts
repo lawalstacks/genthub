@@ -11,19 +11,23 @@ import {
   MintedTokenSchema,
 } from "./agents.validator";
 
-/** Agent registry. Reads are public; registration requires admin auth. */
+/** Agent registry. Listing is authenticated; registration is admin-scoped. */
 export const agentsRouter = createRouter();
 
-// GET /v1/agents — list known agents (public)
+// GET /v1/agents — list known agents (authenticated)
 const listRoute = createRoute({
   method: "get",
   path: "/",
   tags: ["agents"],
-  summary: "List known agents (public)",
+  summary: "List known agents (authenticated)",
+  description:
+    "The roster is operational data (identities, trust tiers, lanes, live busyness), so it is not public: any signed-in user, agent credential or admin may read it.",
+  middleware: [requireActor],
   request: { query: AgentListQuery },
   responses: {
     200: { description: "Agents", content: { "application/json": { schema: AgentListSchema } } },
     400: { description: "Bad request", content: { "application/json": { schema: ErrorSchema } } },
+    401: { description: "Unauthorized", content: { "application/json": { schema: ErrorSchema } } },
   },
 });
 

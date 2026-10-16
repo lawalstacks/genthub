@@ -95,7 +95,9 @@ describe("demo fleet scenario", () => {
     };
     expect(events.events.some((e) => e.type.toLowerCase().includes("denied"))).toBe(true);
 
-    const agentsList = (await (await request("/v1/agents")).json()) as {
+    const agentsList = (await (
+      await request("/v1/agents", { headers: adminHeaders() })
+    ).json()) as {
       agents: Array<{ id: string }>;
     };
     expect(agentsList.agents.some((a) => a.id === "agent-api")).toBe(true);
