@@ -141,6 +141,125 @@ describe("agent credentials — lane enforcement", () => {
   });
 });
 
+describe("agent credentials — repo-scoped lanes", () => {
+  it("accepts a repo-qualified lane in its repo and rejects the same declare elsewhere", async () => {
+    const fenced = await registerAgent({
+      id: "cap-fenced",
+      name: "fenced",
+      allowedScopes: ["cap-fence-repo:docs"],
+    });
+    const taskId = await seedTask();
+
+    const inside = await request("/v1/changes", {
+      method: "POST",
+      headers: agentHeaders(fenced.token),
+      body: JSON.stringify({
+        taskId,
+        agentId: fenced.id,
+        repoName: "cap-fence-repo",
+        intent: "docs in my own repo",
+        scope: { mode: "exclusive", paths: ["docs/guide"] },
+      }),
+    });
+    expect(inside.status).toBe(201);
+
+    const elsewhere = await request("/v1/changes", {
+      method: "POST",
+      headers: agentHeaders(fenced.token),
+      body: JSON.stringify({
+        taskId,
+        agentId: fenced.id,
+        repoName: "cap-fence-other",
+        intent: "docs in a foreign repo",
+        scope: { mode: "exclusive", paths: ["docs/guide"] },
+      }),
+    });
+    expect(elsewhere.status).toBe(403);
+    const body = (await elsewhere.json()) as { code: string; error: string };
+    expect(body.code).toBe("scope_not_permitted");
+    expect(body.error).toContain("docs/guide");
+  });
+
+  it("keeps a bare lane valid across every repo", async () => {
+    const anywhere = await registerAgent({
+      id: "cap-anywhere",
+      name: "anywhere",
+      allowedScopes: ["docs"],
+    });
+    const taskId = await seedTask();
+
+    const res = await request("/v1/changes", {
+      method: "POST",
+      headers: agentHeaders(anywhere.token),
+      body: JSON.stringify({
+        taskId,
+        agentId: anywhere.id,
+        repoName: "cap-anywhere-repo",
+        intent: "docs anywhere",
+        scope: { mode: "exclusive", paths: ["docs/guide"] },
+      }),
+    });
+    expect(res.status).toBe(201);
+  });
+});
+
+describe("agent listing — live busyness", () => {
+  it("derives active leases and in-flight runs per agent from the ledger", async () => {
+    const busy = await registerAgent({ id: "cap-busy", name: "busy" });
+    const idle = await registerAgent({ id: "cap-idle2", name: "idle" });
+
+    // The roster's lease side fans out over canonical repos in the D1 mirror,
+    // so the repo has to exist there (POST /v1/repos records it).
+    const repo = await request("/v1/repos", {
+      method: "POST",
+      headers: adminHeaders(),
+      body: JSON.stringify({ name: "cap-busy-repo" }),
+    });
+    expect(repo.status).toBe(201);
+
+    const taskId = await seedTask();
+    const declared = await request("/v1/changes", {
+      method: "POST",
+      headers: agentHeaders(busy.token),
+      body: JSON.stringify({
+        taskId,
+        agentId: busy.id,
+        repoName: "cap-busy-repo",
+        intent: "hold one lease",
+        scope: { mode: "exclusive", paths: ["src/busy"] },
+      }),
+    });
+    expect(declared.status).toBe(201);
+
+    // One in-flight run attributed to the agent, inserted directly: the
+    // dispatch path would enqueue a real sandbox this test doesn't need.
+    await queryD1(
+      "INSERT INTO runs (id, task_id, repo_name, agent_id, status, goal, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+      "cap-busy-run",
+      taskId,
+      "cap-busy-repo",
+      busy.id,
+      "running",
+      "count me as busy",
+      Date.now(),
+    );
+
+    const list = await request("/v1/agents?limit=200");
+    expect(list.status).toBe(200);
+    const { agents } = (await list.json()) as {
+      agents: Array<{ id: string; activeLeases: number; activeRuns: number }>;
+    };
+
+    const busyRow = agents.find((a) => a.id === "cap-busy");
+    expect(busyRow?.activeLeases).toBe(1);
+    expect(busyRow?.activeRuns).toBe(1);
+
+    const idleRow = agents.find((a) => a.id === "cap-idle2");
+    expect(idleRow?.activeLeases).toBe(0);
+    expect(idleRow?.activeRuns).toBe(0);
+  });
+});
+
 describe("agent credentials — trust gate on promote", () => {
   async function validatedChangeAs(
     agent: { id: string; token: string },

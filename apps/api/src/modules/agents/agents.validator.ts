@@ -7,12 +7,20 @@ export const AgentSchema = z
     trustTier: z.number(),
     allowedScopes: z.array(z.string()).openapi({
       description:
-        "Path prefixes the agent may declare work in. Empty means the whole repo.",
+        "Path prefixes the agent may declare work in. Bare entries apply to every repo; \"repo:prefix\" fences the agent to that one repo (empty prefix = whole repo). Empty array means the whole repo.",
     }),
     tokenPrefix: z.string().nullable().openapi({
       description: "Non-secret display label for a configured credential, or null.",
     }),
     createdAt: z.number(),
+    activeLeases: z.number().optional().openapi({
+      description:
+        "Live leases held by this agent right now (present on list; derived from the coordinators, never stored).",
+    }),
+    activeRuns: z.number().optional().openapi({
+      description:
+        "In-flight runs attributed to this agent (present on list; queued/running/blocked).",
+    }),
   })
   .openapi("Agent");
 
@@ -36,8 +44,8 @@ export const CreateAgentBody = z
       .optional()
       .openapi({
         description:
-          "Path prefixes this agent may declare work in. Omit for the whole repo.",
-        example: ["src/api", "docs"],
+          "Path prefixes this agent may declare work in, bare (any repo) or repo-qualified as \"repo:prefix\" to fence it to one repo (empty prefix = whole repo). Omit for the whole repo.",
+        example: ["src/api", "docs", "demo-repo:docs"],
       }),
   })
   .openapi("CreateAgentInput");

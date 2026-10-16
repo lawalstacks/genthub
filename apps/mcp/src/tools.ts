@@ -100,7 +100,8 @@ export function registerTools(server: McpServer, api: ApiClient): void {
   server.registerTool(
     "genthub_list_agents",
     {
-      description: "List registered agents (identity + trust tier).",
+      description:
+        "List registered agents: identity, trust tier, lane, and live busyness (activeLeases, activeRuns) so you can see who is free before handing out work.",
       inputSchema: { limit: z.number().optional() },
     },
     ({ limit }) => guard(() => api.request("GET", `/v1/agents${qs({ limit })}`)),
@@ -110,7 +111,7 @@ export function registerTools(server: McpServer, api: ApiClient): void {
     "genthub_register_agent",
     {
       description:
-        "Register an agent identity. The first registration returns a one-time token; re-registering does not rotate it (use genthub_agent_token to rotate). allowedScopes limits which path prefixes the agent may declare work in (omit for the whole repo); trustTier is capped to your own tier, so you can never mint an agent above yourself.",
+        "Register an agent identity. The first registration returns a one-time token; re-registering does not rotate it (use genthub_agent_token to rotate). allowedScopes fences the agent with path prefixes — bare (any repo) or \"repo:prefix\" for one repo only; omit for the whole repo. trustTier is capped to your own tier, so you can never mint an agent above yourself.",
       inputSchema: {
         id: z.string().optional(),
         name: z.string(),
@@ -118,7 +119,9 @@ export function registerTools(server: McpServer, api: ApiClient): void {
         allowedScopes: z
           .array(z.string())
           .optional()
-          .describe("Path prefixes this agent may declare work in; omit for the whole repo."),
+          .describe(
+            "Path prefixes this agent may declare work in; prefix with \"repo:\" to fence it to one repo (e.g. \"demo-repo:docs\"); omit for the whole repo.",
+          ),
       },
     },
     ({ id: agentId, name, trustTier, allowedScopes }) => {

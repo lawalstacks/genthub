@@ -1,9 +1,13 @@
+import { count, inArray } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/d1";
 import { agentsRepository } from "./agents.repository";
 import type { CreateAgentInput } from "./agents.types";
 import { requireOwnership, createdByOf, type Actor } from "../../lib/actor";
 import { mintAgentToken } from "../../lib/agent-auth";
 import { parseStringArray } from "../../lib/json";
 import { AppError } from "../../lib/errors";
+import { runs, repositories } from "../../db/schema";
+import { coordinatorFor } from "../coordinator/coordinator.client";
 
 /** Agent row shape as exposed to clients — never includes the token hash. */
 export interface PublicAgent {
@@ -15,6 +19,14 @@ export interface PublicAgent {
   /** Non-secret display label for a configured credential, or null. */
   tokenPrefix: string | null;
   createdAt: number;
+}
+
+/** A roster row: identity plus live busyness (list only — derived, not stored). */
+export interface AgentBusy extends PublicAgent {
+  /** Active leases this agent holds across repos right now. */
+  activeLeases: number;
+  /** In-flight runs (queued/running/blocked) attributed to this agent. */
+  activeRuns: number;
 }
 
 type AgentRow = {
@@ -38,13 +50,61 @@ function publicAgent(row: AgentRow): PublicAgent {
   };
 }
 
+/**
+ * Live busyness for the roster, derived from the ledger — never stored, so it
+ * cannot go stale. Both reads aggregate over ACTIVE rows only, so cost tracks
+ * live work, not roster size: a thousand idle agents add zero rows.
+ *
+ * Leases live in each repo's coordinator DO, so that side fans out per REPO
+ * (tens, ever) — not per agent (hundreds or thousands). The D1 mirror lists
+ * the canonical repos, and a repo that fails to answer contributes nothing:
+ * busyness is advisory — the lease gate still denies overlap at declare time.
+ */
+async function busyLeases(env: Env): Promise<Map<string, number>> {
+  const db = drizzle(env.DB);
+  const rows = await db
+    .select({ name: repositories.name })
+    .from(repositories)
+    .limit(500);
+  const perRepo = await Promise.all(
+    rows.map((r) => coordinatorFor(env, r.name).listActive().catch(() => [])),
+  );
+  const counts = new Map<string, number>();
+  for (const active of perRepo) {
+    for (const lease of active) {
+      counts.set(lease.agentId, (counts.get(lease.agentId) ?? 0) + 1);
+    }
+  }
+  return counts;
+}
+
+/** One group-by over in-flight runs (idx_runs_status keeps it tiny). */
+async function busyRuns(env: Env): Promise<Map<string, number>> {
+  const db = drizzle(env.DB);
+  const rows = await db
+    .select({ agentId: runs.agentId, n: count() })
+    .from(runs)
+    .where(inArray(runs.status, ["queued", "running", "blocked"]))
+    .groupBy(runs.agentId);
+  const counts = new Map<string, number>();
+  for (const r of rows) {
+    if (r.agentId) counts.set(r.agentId, (counts.get(r.agentId) ?? 0) + r.n);
+  }
+  return counts;
+}
+
 /** Agents service — the agent registry. */
 export function agentsService(env: Env) {
   const repo = agentsRepository(env);
   return {
-    async list(limit?: number): Promise<PublicAgent[]> {
-      const rows = await repo.list(limit ?? 100);
-      return rows.map(publicAgent);
+    async list(limit?: number): Promise<AgentBusy[]> {
+      const agents = (await repo.list(limit ?? 100)).map(publicAgent);
+      const [leases, runsByAgent] = await Promise.all([busyLeases(env), busyRuns(env)]);
+      return agents.map((agent) => ({
+        ...agent,
+        activeLeases: leases.get(agent.id) ?? 0,
+        activeRuns: runsByAgent.get(agent.id) ?? 0,
+      }));
     },
 
     async get(id: string): Promise<PublicAgent | null> {

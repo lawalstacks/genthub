@@ -134,7 +134,8 @@ export function changesService(env: Env) {
       const createdBy = actor ? (createdByOf(actor) ?? undefined) : undefined;
 
       // An agent may only declare changes under its own identity, and only within
-      // the path lane that its credential is "attached to what it can do".
+      // the lane its credential is fenced to: bare path prefixes (any repo) or
+      // repo-qualified ones (that repo only).
       if (actor?.kind === "agent") {
         if (input.agentId !== actor.agent.id) {
           throw AppError.forbidden(
@@ -142,7 +143,11 @@ export function changesService(env: Env) {
             "identity_mismatch",
           );
         }
-        const within = scopeWithinLane(canonical, actor.agent.allowedScopes);
+        const within = scopeWithinLane(
+          canonical,
+          actor.agent.allowedScopes,
+          input.repoName,
+        );
         if (!within.ok) {
           throw AppError.forbidden(
             `scope outside this agent's permitted lane: ${within.offending.join(", ")}`,
