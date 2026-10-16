@@ -35,6 +35,13 @@ async function activeLeases(repo: string): Promise<unknown[]> {
   return ((await res.json()) as { leases: unknown[] }).leases;
 }
 
+/** Read a change's status straight from the ledger. */
+async function changeStatus(id: string): Promise<string> {
+  const res = await request(`/v1/changes/${id}`, { headers: adminHeaders() });
+  expect(res.status).toBe(200);
+  return ((await res.json()) as { change: { status: string } }).change.status;
+}
+
 /**
  * P1.5 — a run that ends without merging must free its lease immediately,
  * not after TTL expiry or manual cleanup (stranded leases were taxing
@@ -57,6 +64,9 @@ describe("failed-run lease release (P1.5)", () => {
 
     expect(released).toBe(changeId);
     expect(await activeLeases(repo)).toHaveLength(0);
+    // The lease is free AND the row must stop claiming work is in flight —
+    // an "abandoned" row is invisible to every lane's overlap check.
+    expect(await changeStatus(changeId)).toBe("abandoned");
   });
 
   it("releases straight from the recorded changeId when the runner reported one", async () => {
@@ -86,6 +96,31 @@ describe("failed-run lease release (P1.5)", () => {
       changeId: null,
     });
     expect(released).toBeNull();
+  });
+
+  it("still abandons the change when the lease already expired (TTL alarm beat the backstop)", async () => {
+    const repo = "lease-strand-ttl";
+    const { taskId, changeId } = await seedTaskAndLease(repo, "agent-strand-ttl");
+
+    // The coordinator's TTL expiry released the lease while the run was
+    // still going; the run now ends and the backstop finds nothing free.
+    expect(await coordinatorFor(env, repo).release(changeId)).toBe(true);
+
+    const released = await releaseRunLease(env, {
+      id: "run-ttl",
+      taskId,
+      repoName: repo,
+      agentId: "agent-strand-ttl",
+      forkRepo: null,
+      changeId: null,
+    });
+
+    // Nothing left to free on the lease side — but the change row must not
+    // keep saying "leased" forever (that is exactly how zombie lanes are
+    // born on long runs that outlive their lease TTL).
+    expect(released).toBeNull();
+    expect(await changeStatus(changeId)).toBe("abandoned");
+    expect(await activeLeases(repo)).toHaveLength(0);
   });
 
   it("leaves other agents' leases untouched", async () => {

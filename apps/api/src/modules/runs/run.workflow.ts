@@ -7,6 +7,7 @@ import { drizzle } from "drizzle-orm/d1";
 import { and, eq, notInArray } from "drizzle-orm";
 import { changes } from "../../db/schema";
 import { coordinatorFor } from "../coordinator/coordinator.client";
+import { changesRepository } from "../changes/changes.repository";
 import { tasksRepository } from "../tasks/tasks.repository";
 import { settingsService } from "../settings/settings.service";
 import type { RunModelConfig } from "../settings/settings.validator";
@@ -77,6 +78,12 @@ export function buildRunnerRequest(
  * harness did (or failed to do) before dying, resolve the run's change and
  * release its lease. `release` is idempotent — already-free is a no-op.
  *
+ * Releasing the lease alone left the change row saying "leased" forever —
+ * a zombie that every list_changes and every model snapshot counted as a
+ * live lane (the supervisor reported exactly these rows). A change whose
+ * run ended without merging is dead: mirror the voluntary release path and
+ * mark it abandoned alongside the lease release.
+ *
  * Resolution order: the changeId the runner reported (finish path), the
  * fork binding (fork-per-run: one change per fork), then the per-run agent
  * identity (shared-repo flow: one agent credential per run).
@@ -93,6 +100,7 @@ export async function releaseRunLease(
   },
 ): Promise<string | null> {
   const db = drizzle(env.DB);
+  const dead = ["merged", "cancelled", "abandoned"];
   let changeId = run.changeId;
   if (!changeId && run.forkRepo) {
     const rows = await db
@@ -102,7 +110,7 @@ export async function releaseRunLease(
         and(
           eq(changes.taskId, run.taskId),
           eq(changes.forkRepo, run.forkRepo),
-          notInArray(changes.status, ["merged", "cancelled"]),
+          notInArray(changes.status, dead),
         ),
       )
       .limit(1);
@@ -116,7 +124,7 @@ export async function releaseRunLease(
         and(
           eq(changes.taskId, run.taskId),
           eq(changes.agentId, run.agentId),
-          notInArray(changes.status, ["merged", "cancelled"]),
+          notInArray(changes.status, dead),
         ),
       )
       .limit(1);
@@ -124,6 +132,14 @@ export async function releaseRunLease(
   }
   if (!changeId) return null;
   const released = await coordinatorFor(env, run.repoName).release(changeId);
+  // Freeing the lease row alone leaves the change row saying "leased"
+  // forever — a zombie every snapshot counts as a live lane. A change whose
+  // run ended without merging is dead: abandon it, like the voluntary
+  // release path does. Unconditional on `released`: the DO's TTL alarm may
+  // have already expired the lease (long run, no renewal), release then
+  // reports false, and skipping here would resurrect the zombie. Merged and
+  // abandoned changes never get here — resolution skips them.
+  await changesRepository(env).setStatus(changeId, "abandoned");
   return released ? changeId : null;
 }
 
