@@ -168,6 +168,12 @@ export function CothinkPanel({
     if (!message || thinking || !signedIn) return;
     setDraft("");
     setThinking(true);
+    // The operator's message shows immediately: the Thinker turn takes
+    // seconds, and a sent message must not wait for its reply to appear.
+    // Marking the thread dirty up front keeps history refetches from
+    // clobbering the optimistic turn.
+    dirty.current = true;
+    setTurns((t) => [...t, { role: "user", text: message, at: Date.now() }]);
     try {
       // No thread yet? The first send starts one (like a fresh messenger).
       let id = activeId;
@@ -179,6 +185,7 @@ export function CothinkPanel({
         });
         setSelectedId(created.id);
         id = created.id;
+        seededFor.current = created.id; // the optimistic turn belongs here
         void queryClient.invalidateQueries({ queryKey: queryKeys.cothinkSessions });
       }
       const { reply } = await apiFetch<{ reply: string }>("/cothink", {
@@ -186,22 +193,14 @@ export function CothinkPanel({
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ message, sessionId: id }),
       });
-      dirty.current = true;
-      seededFor.current = id;
-      setTurns((t) => [
-        ...t,
-        { role: "user", text: message, at: Date.now() },
-        { role: "thinker", text: reply, at: Date.now() },
-      ]);
+      setTurns((t) => [...t, { role: "thinker", text: reply, at: Date.now() }]);
       // First message named the thread; recency moved. Refresh the list.
       void queryClient.invalidateQueries({ queryKey: queryKeys.cothinkSessions });
       // The Thinker likely posted notes while answering.
       if (repo) void queryClient.invalidateQueries({ queryKey: queryKeys.supervisor(repo) });
     } catch (err) {
-      dirty.current = true;
       setTurns((t) => [
         ...t,
-        { role: "user", text: message, at: Date.now() },
         {
           role: "thinker",
           text: `Could not reach the Thinker: ${err instanceof Error ? err.message : String(err)}`,
