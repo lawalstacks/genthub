@@ -48,6 +48,7 @@ export function ChatText({ text }: { text: string }): ReactNode {
   const lines = text.split("\n");
   let paragraph: string[] = [];
   let bullets: string[] = [];
+  let ordered: string[] = [];
 
   const flushParagraph = (k: string) => {
     if (paragraph.length === 0) return;
@@ -74,6 +75,17 @@ export function ChatText({ text }: { text: string }): ReactNode {
     );
     bullets = [];
   };
+  const flushOrdered = (k: string) => {
+    if (ordered.length === 0) return;
+    blocks.push(
+      <ol key={k} className="list-decimal space-y-0.5 pl-4">
+        {ordered.map((item, j) => (
+          <li key={j}>{renderInline(item, `${k}-${j}`)}</li>
+        ))}
+      </ol>,
+    );
+    ordered = [];
+  };
 
   let i = 0;
   while (i < lines.length) {
@@ -82,6 +94,7 @@ export function ChatText({ text }: { text: string }): ReactNode {
     if (line.startsWith("```")) {
       flushParagraph(`p${i}`);
       flushBullets(`u${i}`);
+      flushOrdered(`o${i}`);
       const body: string[] = [];
       i++;
       while (i < lines.length && !lines[i].startsWith("```")) {
@@ -102,13 +115,23 @@ export function ChatText({ text }: { text: string }): ReactNode {
     const bullet = line.match(/^\s*[-*]\s+(.*)$/);
     if (bullet) {
       flushParagraph(`p${i}`);
+      flushOrdered(`o${i}`);
       bullets.push(bullet[1]);
+      i++;
+      continue;
+    }
+    const numbered = line.match(/^\s*\d+[.)]\s+(.*)$/);
+    if (numbered) {
+      flushParagraph(`p${i}`);
+      flushBullets(`u${i}`);
+      ordered.push(numbered[1]);
       i++;
       continue;
     }
     if (line.trim() === "") {
       flushParagraph(`p${i}`);
       flushBullets(`u${i}`);
+      flushOrdered(`o${i}`);
       i++;
       continue;
     }
@@ -117,6 +140,7 @@ export function ChatText({ text }: { text: string }): ReactNode {
   }
   flushParagraph("p-end");
   flushBullets("u-end");
+  flushOrdered("o-end");
 
   return <div className="space-y-1">{blocks}</div>;
 }
