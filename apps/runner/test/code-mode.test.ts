@@ -137,6 +137,23 @@ export default async function plan(ctx) {
     expect(body.detail.join(" ")).toContain("out-of-scope");
   });
 
+  it("matches a slash-spelled declared scope with the server's normalizer", async () => {
+    // Operators type scopes as "/src/notes/" while the checkout says
+    // "src/notes/hello.md". The sandbox-side check must agree with push
+    // validation (one normalizePath), or a valid edit dies as invalid_plan
+    // inside the run while the lease gate would have accepted it.
+    const res = await call(
+      "/plan",
+      planRequest({ paths: ["/src/notes/"] }),
+      testEnv({
+        AI: ai(`export default async function plan() {
+  return { files: [{ path: "src/notes/hello.md", content: "x" }], summary: "s", message: "m" };
+}`),
+      }),
+    );
+    expect(res.status).toBe(200);
+  });
+
   it("accepts any file under a whole-repo scope ('/')", async () => {
     const whole = `export default async function plan() {
   return {

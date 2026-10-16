@@ -1,5 +1,6 @@
 import { Files } from "@cloudflare/sandbox";
 import { DurableObject } from "cloudflare:workers";
+import { normalizePath } from "@genthub/core";
 
 const WORKSPACE_DIRECTORY = "/workspace";
 /**
@@ -503,10 +504,12 @@ function inScope(path: string, scope: string[]): boolean {
   const p = path.replace(/\\/g, "/").replace(/^\.\//, "");
   if (!p || p.startsWith("/") || p.split("/").includes("..")) return false;
   return scope.some((s) => {
-    // "/" is the whole-repo claim (matches the server's pathsOverlap).
-    if (s === "/") return true;
-    const prefix = s.replace(/\/+$/, "");
-    return p === prefix || p.startsWith(`${prefix}/`);
+    // Same normalizer as the server's lease gate, so a scope spelled
+    // "/schema.sql" or "docs/" matches edits the same way the push
+    // validation will — one path language on both sides.
+    const prefix = normalizePath(s);
+    if (prefix === "/") return true; // whole-repo claim
+    return prefix !== "" && (p === prefix || p.startsWith(`${prefix}/`));
   });
 }
 

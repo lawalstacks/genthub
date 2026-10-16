@@ -120,7 +120,7 @@ export function registerTools(server: McpServer, api: ApiClient): void {
           .array(z.string())
           .optional()
           .describe(
-            "Repo-relative path prefixes (no leading slash) this agent may declare work in; prefix with \"repo:\" to fence it to one repo (e.g. \"demo-repo:docs\"); omit for the whole repo. A declare outside this lane is refused with scope_not_permitted.",
+            "Repo-relative path prefixes (no leading slash, no globs) this agent may declare work in; prefix with \"repo:\" to fence it to one repo (e.g. \"demo-repo:docs\"); omit for the whole repo. A declare outside this lane is refused with scope_not_permitted.",
           ),
       },
     },
@@ -214,7 +214,7 @@ export function registerTools(server: McpServer, api: ApiClient): void {
           .array(z.string())
           .optional()
           .describe(
-            "Repo-relative path prefixes, no leading slash (e.g. \"src/api\", \"docs\"). Omit for the whole repo. Disjoint prefixes run in parallel; overlapping ones queue behind each other.",
+            "Repo-relative path prefixes, no leading slash, no globs (e.g. \"src/api\", \"docs\"; \"*\" is not a wildcard). Omit for the whole repo. Disjoint prefixes run in parallel; overlapping ones queue behind each other.",
           ),
         intent: z.string().optional(),
         repo: z.string().optional(),
@@ -289,7 +289,7 @@ export function registerTools(server: McpServer, api: ApiClient): void {
           .array(z.string())
           .min(1)
           .describe(
-            "Repo-relative path prefixes, no leading slash (e.g. \"src/api/videos.ts\", \"docs\", \"src/api\"). A directory prefix covers everything inside it; \"/\" claims the whole repo. The claim must sit inside the agent's lane.",
+            "Repo-relative path prefixes, no leading slash and no globs (e.g. \"src/api/videos.ts\", \"docs\", \"src/api\"). A directory prefix covers everything inside it; \"*\" is a literal character, not a wildcard. \"/\" claims the whole repo. The claim must sit inside the agent's lane.",
           ),
         scopeSymbols: z
           .array(z.string())
