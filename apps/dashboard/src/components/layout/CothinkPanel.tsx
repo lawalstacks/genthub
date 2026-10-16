@@ -225,6 +225,9 @@ export function CothinkPanel({
           <span className="text-[10px] font-semibold uppercase tracking-wide text-kumo-subtle">
             Cothink
           </span>
+          <span className="shrink-0" title="You are talking to the platform supervisor">
+            <Badge className={`border ${NOTE_STYLE["supervisor.verdict"]}`}>Supervisor</Badge>
+          </span>
           {activeTitle && signedIn && connected ? (
             <span className="min-w-0 truncate text-xs text-kumo-default">{activeTitle}</span>
           ) : null}
