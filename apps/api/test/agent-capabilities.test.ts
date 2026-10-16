@@ -126,6 +126,31 @@ describe("agent credentials — lane enforcement", () => {
     expect(res.status).toBe(201);
   });
 
+  it("accepts a leading-slash claim inside the lane (git paths never have slashes)", async () => {
+    // Operators type scopes like "/src/api" while lanes say "src/api": the
+    // same corner, two spellings — it must pass the fence, and (via the same
+    // normalizer) must collide with a "src/api" lease instead of slipping by.
+    const docs = await registerAgent({
+      id: "cap-docs-slash",
+      name: "docs-agent",
+      allowedScopes: ["docs"],
+    });
+    const taskId = await seedTask();
+
+    const res = await request("/v1/changes", {
+      method: "POST",
+      headers: agentHeaders(docs.token),
+      body: JSON.stringify({
+        taskId,
+        agentId: docs.id,
+        repoName: "cap-lane-repo-3",
+        intent: "docs edit, slash spelling",
+        scope: { mode: "exclusive", paths: ["/docs/guide/"] },
+      }),
+    });
+    expect(res.status).toBe(201);
+  });
+
   it("persists the lane on the agent row and exposes it in the listing", async () => {
     await registerAgent({ id: "cap-lane-row", name: "api-agent", allowedScopes: ["src/api"] });
 

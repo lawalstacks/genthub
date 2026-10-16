@@ -15,6 +15,12 @@ describe("normalizePath", () => {
     expect(normalizePath("src/auth//")).toBe("src/auth");
   });
 
+  it("strips leading slashes — /src/auth and src/auth are one claim", () => {
+    expect(normalizePath("/src/auth")).toBe("src/auth");
+    expect(normalizePath("/src/auth/")).toBe("src/auth");
+    expect(normalizePath("//src/auth")).toBe("src/auth");
+  });
+
   it("trims whitespace and preserves the whole-repo root claim", () => {
     expect(normalizePath("  src/auth  ")).toBe("src/auth");
     expect(normalizePath("/")).toBe("/");
@@ -25,6 +31,11 @@ describe("normalizePath", () => {
 describe("pathsOverlap", () => {
   it("is true for exact matches", () => {
     expect(pathsOverlap(["src/auth/session.ts"], ["src/auth/session.ts"])).toBe(true);
+  });
+
+  it("is true across a leading slash (the same corner spelled two ways)", () => {
+    expect(pathsOverlap(["/src/api"], ["src/api"])).toBe(true);
+    expect(pathsOverlap(["/src/api/videos.ts"], ["src/api"])).toBe(true);
   });
 
   it("is true for directory-prefix claims (both directions)", () => {

@@ -2,13 +2,14 @@ import type { RegionScope, Scope } from "@genthub/contracts";
 
 /**
  * Normalize a path claim:
- * - strips leading "./" and trailing slashes,
+ * - strips leading "./", leading slashes (git paths never have them) and
+ *   trailing slashes — "/src/api/", "./src/api" and "src/api" are one claim,
  * - preserves "/" (the whole-repo claim) as "/" — it must NOT collapse to "".
  */
 export function normalizePath(p: string): string {
-  const trimmed = p.trim().replace(/^\.\//, "");
-  if (trimmed === "") return "";
-  return /^\/+$/.test(trimmed) ? "/" : trimmed.replace(/\/+$/, "");
+  const t = p.trim();
+  if (/^\/+$/.test(t)) return "/";
+  return t.replace(/^\.\//, "").replace(/^\/+/, "").replace(/\/+$/, "");
 }
 
 /**
