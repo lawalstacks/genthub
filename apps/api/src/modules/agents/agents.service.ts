@@ -66,10 +66,19 @@ export function agentsService(env: Env) {
       const [existing] = await repo.findById(id);
       if (existing) requireOwnership(actor, existing.createdBy);
 
+      // Mint-agent tier ceiling: an agent identity can never mint an
+      // identity more trusted than itself — the soul's "never above your
+      // own tier" made structural. Humans, the supervisor and admin mint
+      // freely; agent actors are capped at their own tier.
+      let trustTier = input.trustTier ?? 0;
+      if (actor?.kind === "agent") {
+        trustTier = Math.min(trustTier, actor.agent.trustTier);
+      }
+
       const [registered] = await repo.register({
         id,
         name: input.name,
-        trustTier: input.trustTier ?? 0,
+        trustTier,
         allowedScopes:
           input.allowedScopes !== undefined ? JSON.stringify(input.allowedScopes) : undefined,
         createdBy: createdByOf(actor) ?? null,

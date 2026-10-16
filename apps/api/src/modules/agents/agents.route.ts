@@ -39,7 +39,7 @@ const registerRoute = createRoute({
   tags: ["agents"],
   summary: "Register (or refresh) an agent identity",
   description:
-    "Open playground: any signed-in user can register agents. Idempotent by id: registers a new agent or refreshes its name/trust tier. A legacy admin token still works as a break-glass fallback.",
+    "Open playground: any signed-in user can register agents. Idempotent by id: registers a new agent or refreshes its name/trust tier. A legacy admin token still works as a break-glass fallback. An agent credential may only mint identities at or below its own trust tier.",
   middleware: [requireActor],
   request: { body: { content: { "application/json": { schema: CreateAgentBody } } } },
   responses: {

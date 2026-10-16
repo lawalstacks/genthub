@@ -103,3 +103,45 @@ describe("agents — registry read-side", () => {
     expect((await request("/v1/agents?limit=0")).status).toBe(400);
   });
 });
+
+describe("agents — mint-agent tier ceiling", () => {
+  it("caps agent-minted identities at the minting agent's own tier", async () => {
+    // A tier-2 agent (the most an agent actor can be, short of admin) tries
+    // to mint ABOVE itself — the request is honored but capped at its tier.
+    const mint = await request("/v1/agents", {
+      method: "POST",
+      headers: adminHeaders(),
+      body: JSON.stringify({ id: "ceiling-parent", name: "parent", trustTier: 2 }),
+    });
+    const { token } = (await mint.json()) as { token: string };
+
+    const up = await request("/v1/agents", {
+      method: "POST",
+      headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+      body: JSON.stringify({ id: "ceiling-child", name: "child", trustTier: 3 }),
+    });
+    expect(up.status).toBe(201);
+    const upBody = (await up.json()) as { agent: { trustTier: number } };
+    expect(upBody.agent.trustTier).toBe(2); // capped, not 3
+
+    // A request at or below its own tier passes through unchanged.
+    const down = await request("/v1/agents", {
+      method: "POST",
+      headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+      body: JSON.stringify({ id: "ceiling-child-2", name: "child2", trustTier: 1 }),
+    });
+    expect(down.status).toBe(201);
+    const downBody = (await down.json()) as { agent: { trustTier: number } };
+    expect(downBody.agent.trustTier).toBe(1);
+
+    // Humans/admin/supervisor stay unrestricted (admin sets 3 above already;
+    // pin the D1 rows so the cap is provably the service, not the route).
+    const rows = await queryD1<{ id: string; trust_tier: number }>(
+      "SELECT id, trust_tier FROM agents WHERE id IN ('ceiling-child', 'ceiling-child-2') ORDER BY id",
+    );
+    expect(rows).toMatchObject([
+      { id: "ceiling-child", trust_tier: 2 },
+      { id: "ceiling-child-2", trust_tier: 1 },
+    ]);
+  });
+});
