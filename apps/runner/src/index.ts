@@ -396,19 +396,25 @@ async function complete(
   if (env.AI) {
     const aiModel = model?.mode === "workers-ai" ? model.model : DEFAULT_AI_MODEL;
     try {
-      const out = (await (env.AI as { run: (m: string, i: unknown) => Promise<unknown> }).run(
+      const out = await (env.AI as { run: (m: string, i: unknown) => Promise<unknown> }).run(
         aiModel,
         {
           messages,
           max_tokens: maxTokens,
           ...(temperature === undefined ? {} : { temperature }),
         },
-      )) as { response?: unknown; result?: { response?: unknown } };
-      const content = out?.response ?? out?.result?.response;
-      if (typeof content === "string" && content.length > 0) {
+      );
+      const content = extractWorkersAiText(out);
+      if (content.length > 0) {
         return { ok: true, content, source: "workers-ai", model: aiModel };
       }
-      detail.push(`workers-ai (${aiModel}): empty response`);
+      // An unexpected shape must name itself — "empty response" already sent
+      // one diagnosis sideways (glm answers in chat-completion shape).
+      detail.push(
+        `workers-ai (${aiModel}): no text in response (keys: ${
+          Object.keys((out as object) ?? {}).join(", ") || "none"
+        })`,
+      );
     } catch (e) {
       detail.push(`workers-ai: ${e instanceof Error ? e.message : String(e)}`);
     }
@@ -417,6 +423,26 @@ async function complete(
   }
 
   return { ok: false, detail };
+}
+
+/**
+ * Workers AI answers in two families: text-generation models (llama …)
+ * return { response }, chat-completion models (glm …) return OpenAI-style
+ * choices[].message.content (glm-4.7-flash card, synchronous output — the
+ * run-7190d384 failure was this shape read by the old llama-only extractor).
+ * A reasoning model may also carry reasoning_content — never the plan text.
+ * Pure, so tests pin every shape.
+ */
+export function extractWorkersAiText(out: unknown): string {
+  const o = out as {
+    response?: unknown;
+    result?: { response?: unknown; choices?: Array<{ message?: { content?: unknown } }> };
+    choices?: Array<{ message?: { content?: unknown } }>;
+  } | null;
+  const message = o?.choices?.[0]?.message ?? o?.result?.choices?.[0]?.message;
+  if (typeof message?.content === "string" && message.content.length > 0) return message.content;
+  const legacy = o?.response ?? o?.result?.response;
+  return typeof legacy === "string" ? legacy : "";
 }
 
 /**
