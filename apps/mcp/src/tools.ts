@@ -120,7 +120,7 @@ export function registerTools(server: McpServer, api: ApiClient): void {
           .array(z.string())
           .optional()
           .describe(
-            "Path prefixes this agent may declare work in; prefix with \"repo:\" to fence it to one repo (e.g. \"demo-repo:docs\"); omit for the whole repo.",
+            "Repo-relative path prefixes (no leading slash) this agent may declare work in; prefix with \"repo:\" to fence it to one repo (e.g. \"demo-repo:docs\"); omit for the whole repo. A declare outside this lane is refused with scope_not_permitted.",
           ),
       },
     },
@@ -210,7 +210,12 @@ export function registerTools(server: McpServer, api: ApiClient): void {
         "Dispatch a task to the managed runner: a sandbox spins up and executes the whole loop on its own (declare → lease → edit → push → review → promote). Omit paths for the whole-repo claim '/'; pass narrow, disjoint prefixes so multiple runs can run in parallel. Returns the created run — poll genthub_get_run for status.",
       inputSchema: {
         taskId: z.string(),
-        paths: z.array(z.string()).optional(),
+        paths: z
+          .array(z.string())
+          .optional()
+          .describe(
+            "Repo-relative path prefixes, no leading slash (e.g. \"src/api\", \"docs\"). Omit for the whole repo. Disjoint prefixes run in parallel; overlapping ones queue behind each other.",
+          ),
         intent: z.string().optional(),
         repo: z.string().optional(),
         agentId: z.string().optional(),
@@ -274,14 +279,22 @@ export function registerTools(server: McpServer, api: ApiClient): void {
     "genthub_declare_change",
     {
       description:
-        "Declare an intent and attempt an ATOMIC scoped lease. If another agent holds overlapping scope, the lease is DENIED and the current holders are returned. Do not retry blindly; narrow your scope or wait.",
+        "Declare an intent and attempt an ATOMIC scoped lease. The lease is DENIED when another agent holds overlapping scope (the current holders are returned), or when a path falls outside this agent's lane (registered allowedScopes): scope_not_permitted, naming the offending paths. Do not retry blindly; narrow your scope or wait.",
       inputSchema: {
         taskId: z.string(),
         agentId: z.string(),
         repoName: z.string(),
         intent: z.string(),
-        scopePaths: z.array(z.string()).min(1),
-        scopeSymbols: z.array(z.string()).optional(),
+        scopePaths: z
+          .array(z.string())
+          .min(1)
+          .describe(
+            "Repo-relative path prefixes, no leading slash (e.g. \"src/api/videos.ts\", \"docs\", \"src/api\"). A directory prefix covers everything inside it; \"/\" claims the whole repo. The claim must sit inside the agent's lane.",
+          ),
+        scopeSymbols: z
+          .array(z.string())
+          .optional()
+          .describe("Optional finer claims: \"path/to/file.ts#symbolName\"."),
         mode: z.enum(["exclusive", "shared"]).optional(),
         branch: z.string().optional(),
         ttlMs: z.number().optional(),
