@@ -121,3 +121,16 @@ export function canonicalScope(scope: Scope): {
     mode: scope.mode,
   };
 }
+
+/**
+ * Glob characters are not paths. genthub scopes are exact prefixes — "/" is
+ * the whole repo, and there are no wildcards — so a `*` that slips through
+ * becomes a file literally named "*", and the plan check then rejects every
+ * real file against it (run 9230e234: scope "*" stranded the notes-api merge
+ * with `invalid_plan: out-of-scope path: package.json (declared: *)`).
+ * Named and shared so both input gates — declare and dispatch — fail fast
+ * with the same teaching answer instead of granting a lease on nonsense.
+ */
+export function wildcardPaths(paths: string[]): string[] {
+  return (paths ?? []).filter((p) => /[*?[\]]/.test(p));
+}

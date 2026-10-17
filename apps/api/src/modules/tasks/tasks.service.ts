@@ -1,4 +1,5 @@
 import { AppError } from "../../lib/errors";
+import { wildcardPaths } from "@genthub/core";
 import { isOwner, requireOwnership, createdByOf, type Actor } from "../../lib/actor";
 import { forkNameFor } from "../../lib/fork-name";
 import type { CreateTaskInput } from "./tasks.types";
@@ -132,6 +133,16 @@ export function tasksService(env: Env) {
       if (!input.paths.length) {
         throw AppError.badRequest(
           "`paths` is required — pass [\"/\"] for an exclusive whole-repo lease (scaffold), or narrow prefixes so parallel runs don't collide",
+        );
+      }
+      // Same teaching as declare: a glob (`*`) is not a path prefix — it would
+      // be granted as a literal filename and the run's every edit would fail
+      // the scope check minutes later (run 9230e234).
+      const wild = wildcardPaths(input.paths);
+      if (wild.length > 0) {
+        throw AppError.badRequest(
+          `paths may not contain wildcards (${wild.join(", ")}) — pass exact repo-relative prefixes, or ["/"] for the whole repo`,
+          "invalid_scope_wildcard",
         );
       }
       // A run merges into the target ref, which requires the repo to have at

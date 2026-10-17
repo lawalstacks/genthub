@@ -1,5 +1,5 @@
 import type { Intent, Scope } from "@genthub/contracts";
-import { canonicalScope, partitionPathsByScope, scopesOverlap } from "@genthub/core";
+import { canonicalScope, partitionPathsByScope, scopesOverlap, wildcardPaths } from "@genthub/core";
 import { AppError } from "../../lib/errors";
 import { coordinatorFor } from "../coordinator/coordinator.client";
 import { activityService } from "../activity/activity.service";
@@ -131,6 +131,15 @@ export function changesService(env: Env) {
       if (!task) throw AppError.notFound("task not found");
 
       const canonical = canonicalScope(input.scope);
+      // Fail fast on glob-looking scope: `*` would be granted as a literal
+      // filename and every real edit would then fail the plan check.
+      const wild = wildcardPaths(canonical.paths);
+      if (wild.length > 0) {
+        throw AppError.badRequest(
+          `scope paths may not contain wildcards (${wild.join(", ")}) — pass exact repo-relative prefixes, or ["/"] for the whole repo`,
+          "invalid_scope_wildcard",
+        );
+      }
       const createdBy = actor ? (createdByOf(actor) ?? undefined) : undefined;
 
       // An agent may only declare changes under its own identity, and only within

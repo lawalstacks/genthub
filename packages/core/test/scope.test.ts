@@ -6,6 +6,7 @@ import {
   regionsOverlap,
   scopesOverlap,
   symbolsOverlap,
+  wildcardPaths,
 } from "../src/scope";
 import type { RegionScope, Scope } from "@genthub/contracts";
 
@@ -168,5 +169,18 @@ describe("canonicalScope", () => {
 
   it("preserves mode", () => {
     expect(canonicalScope({ mode: "shared" }).mode).toBe("shared");
+  });
+});
+describe("wildcardPaths", () => {
+  it("names the glob-looking paths (run 9230e234: scope '*' stranded a merge)", () => {
+    expect(wildcardPaths(["*"])).toEqual(["*"]);
+    expect(wildcardPaths(["src/**", "docs/*.md", "ok/path"])).toEqual(["src/**", "docs/*.md"]);
+    expect(wildcardPaths(["file[1].ts", "what?.ts"])).toEqual(["file[1].ts", "what?.ts"]);
+  });
+
+  it("leaves real prefixes alone — / is the whole repo, not a wildcard", () => {
+    expect(wildcardPaths(["/", "src/api", "README.md"])).toEqual([]);
+    expect(wildcardPaths([])).toEqual([]);
+    expect(wildcardPaths(["*"])).not.toEqual([]);
   });
 });

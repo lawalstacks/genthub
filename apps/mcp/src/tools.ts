@@ -214,7 +214,7 @@ export function registerTools(server: McpServer, api: ApiClient): void {
           .array(z.string())
           .optional()
           .describe(
-            "Repo-relative path prefixes, no leading slash, no globs (e.g. \"src/api\", \"docs\"; \"*\" is not a wildcard). Omit for the whole repo. Disjoint prefixes run in parallel; overlapping ones queue behind each other.",
+            "Repo-relative path prefixes, no leading slash, no globs (e.g. \"src/api\", \"docs\"). Wildcards like \"*\" are rejected by the server — pass [\"/\"] or omit for the whole repo. Disjoint prefixes run in parallel; overlapping ones queue behind each other.",
           ),
         intent: z.string().optional(),
         repo: z.string().optional(),
