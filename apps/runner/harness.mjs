@@ -268,11 +268,25 @@ async function main() {
   note("pushed", fork ? `${scratch} -> ${fork}` : scratch);
 
   // 7. Ask the server to validate the diff against the declared scope.
-  const pushed = await api(`/v1/changes/${changeId}/push`, "POST", {
+  //    A lost or unreadable reply must not orphan a good diff: /push is a
+  //    pure re-verification for the same head+paths, so a missing status is
+  //    retried before halting. Run 54319892 — the server validated (review
+  //    recorded, 6/6 in scope) but the reply came back empty; the halt left
+  //    change 851535f4 stranded at "validated" with no one left to promote.
+  let pushed = await api(`/v1/changes/${changeId}/push`, "POST", {
     headCommit: head,
     changedPaths,
   });
-  const status = pushed.body?.change?.status;
+  let status = pushed.body?.change?.status;
+  for (let attempt = 0; status === undefined && attempt < 2; attempt++) {
+    note("validate-retry", `no status in reply (http ${pushed.status}); retry ${attempt + 1}/2`);
+    await new Promise((r) => setTimeout(r, 2_000 * (attempt + 1)));
+    pushed = await api(`/v1/changes/${changeId}/push`, "POST", {
+      headCommit: head,
+      changedPaths,
+    });
+    status = pushed.body?.change?.status;
+  }
   note("validated", String(status));
   if (status !== "validated") {
     note("halt", `push status ${status}; not promoting`);
