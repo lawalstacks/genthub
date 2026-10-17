@@ -253,7 +253,8 @@ export function OverviewPage() {
             onRetry={() => events.refetch()}
             skeleton={<SkeletonTable rows={6} cols={3} />}
           >
-            <Table>
+            <div className="overflow-x-auto">
+              <Table>
               <Table.Header>
                 <Table.Row>
                   <Table.Head>Event</Table.Head>
@@ -278,7 +279,9 @@ export function OverviewPage() {
                   </Table.Row>
                 ))}
               </Table.Body>
-            </Table>
+
+              </Table>
+            </div>
           </AsyncBoundary>
         </SectionCard>
 
@@ -298,7 +301,8 @@ export function OverviewPage() {
             onRetry={() => leases.refetch()}
             skeleton={<SkeletonTable rows={6} cols={3} />}
           >
-            <Table>
+            <div className="overflow-x-auto">
+              <Table>
               <Table.Header>
                 <Table.Row>
                   <Table.Head>Agent</Table.Head>
@@ -325,7 +329,9 @@ export function OverviewPage() {
                   </Table.Row>
                 ))}
               </Table.Body>
-            </Table>
+
+              </Table>
+            </div>
           </AsyncBoundary>
         </SectionCard>
       </div>
@@ -346,7 +352,8 @@ export function OverviewPage() {
             onRetry={() => activity.refetch()}
             skeleton={<SkeletonTable rows={6} cols={4} />}
           >
-            <Table>
+            <div className="overflow-x-auto">
+              <Table>
               <Table.Header>
                 <Table.Row>
                   <Table.Head>Agent</Table.Head>
@@ -367,9 +374,14 @@ export function OverviewPage() {
                       <ActivityBadge type={a.type} />
                     </Table.Cell>
                     <Table.Cell>
-                      <Text size="sm" truncate>
-                        {a.message ?? a.changeId ?? "—"}
-                      </Text>
+                      {/* Clamp long coordination notes to one line with the
+                          full text on hover; capped width so the message can
+                          never stretch the whole table. */}
+                      <div className="w-96 max-w-full">
+                        <Text size="sm" truncate title={a.message ?? a.changeId ?? undefined}>
+                          {a.message ?? a.changeId ?? "—"}
+                        </Text>
+                      </div>
                     </Table.Cell>
                     <Table.Cell>
                       <span className="text-sm text-kumo-subtle">{relativeTime(a.createdAt)}</span>
@@ -377,7 +389,9 @@ export function OverviewPage() {
                   </Table.Row>
                 ))}
               </Table.Body>
-            </Table>
+
+              </Table>
+            </div>
           </AsyncBoundary>
         </SectionCard>
           </div>
@@ -400,7 +414,8 @@ export function OverviewPage() {
                 </Text>
               </div>
             ) : (
-              <Table>
+              <div className="overflow-x-auto">
+                <Table>
                 <Table.Header>
                   <Table.Row>
                     <Table.Head>Intent</Table.Head>
@@ -435,7 +450,9 @@ export function OverviewPage() {
                     </Table.Row>
                   ))}
                 </Table.Body>
-              </Table>
+
+                </Table>
+              </div>
             )}
           </SectionCard>
 

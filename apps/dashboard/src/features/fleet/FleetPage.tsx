@@ -122,7 +122,8 @@ export function FleetPage() {
             onRetry={() => agents.refetch()}
             skeleton={<SkeletonTable rows={6} cols={4} />}
           >
-            <Table>
+            <div className="overflow-x-auto">
+              <Table>
               <Table.Header>
                 <Table.Row>
                   <Table.Head>Name</Table.Head>
@@ -152,7 +153,14 @@ export function FleetPage() {
                       </Text>
                     </Table.Cell>
                     <Table.Cell>
-                      <span className="font-mono text-xs text-kumo-subtle">
+                      <span
+                        className="block max-w-[16rem] truncate font-mono text-xs text-kumo-subtle"
+                        title={
+                          !a.allowedScopes?.length || a.allowedScopes.includes("/")
+                            ? "whole repo"
+                            : a.allowedScopes.join(", ")
+                        }
+                      >
                         {!a.allowedScopes?.length || a.allowedScopes.includes("/")
                           ? "whole repo"
                           : a.allowedScopes.join(", ")}
@@ -161,7 +169,9 @@ export function FleetPage() {
                   </Table.Row>
                 ))}
               </Table.Body>
-            </Table>
+
+              </Table>
+            </div>
             <TablePagination {...agentPages} />
           </AsyncBoundary>
         </SectionCard>
@@ -202,7 +212,8 @@ export function FleetPage() {
             onRetry={() => tasks.refetch()}
             skeleton={<SkeletonTable rows={5} cols={4} />}
           >
-            <Table>
+            <div className="overflow-x-auto">
+              <Table>
               <Table.Header>
                 <Table.Row>
                   <Table.CheckHead
@@ -279,7 +290,9 @@ export function FleetPage() {
                   </Table.Row>
                 ))}
               </Table.Body>
-            </Table>
+
+              </Table>
+            </div>
             <TablePagination {...taskPages} />
           </AsyncBoundary>
         </SectionCard>

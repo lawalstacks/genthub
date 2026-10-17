@@ -317,7 +317,8 @@ export function RepoDetailPage() {
                   onRetry={() => tree.refetch()}
                   skeleton={<SkeletonTable rows={6} cols={2} />}
                 >
-                  <Table>
+                  <div className="overflow-x-auto">
+                    <Table>
                     <Table.Header>
                       <Table.Row>
                         <Table.Head>Name</Table.Head>
@@ -358,7 +359,9 @@ export function RepoDetailPage() {
                         );
                       })}
                     </Table.Body>
-                  </Table>
+
+                    </Table>
+                  </div>
                 </AsyncBoundary>
               </>
             )}
@@ -468,7 +471,8 @@ export function RepoDetailPage() {
               onRetry={() => log.refetch()}
               skeleton={<SkeletonTable rows={4} cols={3} />}
             >
-              <Table>
+              <div className="overflow-x-auto">
+                <Table>
                 <Table.Header>
                   <Table.Row>
                     <Table.Head>Commit</Table.Head>
@@ -510,7 +514,9 @@ export function RepoDetailPage() {
                     </Table.Row>
                   ))}
                 </Table.Body>
-              </Table>
+
+                </Table>
+              </div>
             </AsyncBoundary>
           </SectionCard>
         </div>

@@ -69,7 +69,8 @@ export function CoordinationPage() {
             onRetry={() => leases.refetch()}
             skeleton={<SkeletonTable rows={6} cols={4} />}
           >
-            <Table>
+            <div className="overflow-x-auto">
+              <Table>
               <Table.Header>
                 <Table.Row>
                   <Table.Head>Agent</Table.Head>
@@ -112,7 +113,9 @@ export function CoordinationPage() {
                   );
                 })}
               </Table.Body>
-            </Table>
+
+              </Table>
+            </div>
             <TablePagination {...leasePages} />
           </AsyncBoundary>
         ) : (
@@ -126,7 +129,8 @@ export function CoordinationPage() {
             onRetry={() => events.refetch()}
             skeleton={<SkeletonTable rows={6} cols={5} />}
           >
-            <Table>
+            <div className="overflow-x-auto">
+              <Table>
               <Table.Header>
                 <Table.Row>
                   <Table.Head>Seq</Table.Head>
@@ -161,7 +165,9 @@ export function CoordinationPage() {
                   </Table.Row>
                 ))}
               </Table.Body>
-            </Table>
+
+              </Table>
+            </div>
             <TablePagination {...eventPages} />
           </AsyncBoundary>
         )}

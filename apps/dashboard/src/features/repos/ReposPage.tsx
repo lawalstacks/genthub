@@ -71,7 +71,8 @@ export function ReposPage() {
           onRetry={() => repos.refetch()}
           skeleton={<SkeletonTable rows={6} cols={5} />}
         >
-          <Table>
+          <div className="overflow-x-auto">
+            <Table>
             <Table.Header>
               <Table.Row>
                 <Table.Head>Name</Table.Head>
@@ -120,7 +121,9 @@ export function ReposPage() {
                 </Table.Row>
               ))}
             </Table.Body>
-          </Table>
+
+            </Table>
+          </div>
           <TablePagination {...pages} />
         </AsyncBoundary>
       </SectionCard>

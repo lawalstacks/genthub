@@ -107,7 +107,8 @@ export function RunsPage() {
             onRetry={() => runs.refetch()}
             skeleton={<SkeletonTable rows={6} cols={7} />}
           >
-            <Table>
+            <div className="overflow-x-auto">
+              <Table>
               <Table.Header>
                 <Table.Row>
                   <Table.Head>Goal</Table.Head>
@@ -170,7 +171,9 @@ export function RunsPage() {
                   </Table.Row>
                 ))}
               </Table.Body>
-            </Table>
+
+              </Table>
+            </div>
             <TablePagination {...pages} />
           </AsyncBoundary>
         </SectionCard>

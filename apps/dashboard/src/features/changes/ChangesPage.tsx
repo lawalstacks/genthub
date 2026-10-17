@@ -101,7 +101,8 @@ export function ChangesPage() {
           onRetry={() => changes.refetch()}
           skeleton={<SkeletonTable rows={6} cols={7} />}
         >
-          <Table>
+          <div className="overflow-x-auto">
+            <Table>
             <Table.Header>
               <Table.Row>
                 <Table.Head>Intent</Table.Head>
@@ -166,7 +167,9 @@ export function ChangesPage() {
                 </Table.Row>
               ))}
             </Table.Body>
-          </Table>
+
+            </Table>
+          </div>
           <TablePagination {...pages} />
         </AsyncBoundary>
       </SectionCard>
