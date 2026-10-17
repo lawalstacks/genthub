@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Badge, Button } from "@cloudflare/kumo";
 import {
+  ArrowDownIcon,
   BrainIcon,
   ClockCounterClockwiseIcon,
   PaperPlaneRightIcon,
@@ -23,11 +24,12 @@ import { SkeletonLine } from "../ui/Skeleton";
 import { ChatText } from "../ui/ChatText";
 import type { CothinkSession, CothinkTurn } from "../../lib/api/types";
 
-/** Compact relative time for feed/chat rows ("12s", "4m", "2h"). */
+/** Compact relative time for feed/chat rows ("12s", "4 min", "2h"). Minutes
+ *  are spelled out because an uppercased "4M" on screen reads as million. */
 function ago(ts: number): string {
   const s = Math.max(0, Math.floor((Date.now() - ts) / 1000));
   if (s < 60) return `${s}s`;
-  if (s < 3600) return `${Math.floor(s / 60)}m`;
+  if (s < 3600) return `${Math.floor(s / 60)} min`;
   if (s < 86400) return `${Math.floor(s / 3600)}h`;
   return `${Math.floor(s / 86400)}d`;
 }
@@ -115,6 +117,19 @@ export function CothinkPanel({
   // Local sends win over refetches for the thread they belong to.
   const dirty = useRef(false);
   const seededFor = useRef<string | null>(null);
+  // Transcript scroll: follow new replies only while the reader is already
+  // at the bottom; if they scrolled up, count arrivals and surface a bar.
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  const stickRef = useRef(true);
+  const [unseen, setUnseen] = useState(0);
+
+  /** Click-to-latest: smooth scroll and re-arm the follow. */
+  const jumpToLatest = () => {
+    const el = scrollRef.current;
+    if (el) el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
+    stickRef.current = true;
+    setUnseen(0);
+  };
 
   const settings = useSupervisorSettings();
   const connected = settings.data?.connected ?? false;
@@ -139,10 +154,34 @@ export function CothinkPanel({
       dirty.current = false;
       seededFor.current = activeId;
       setTurns(history.data ?? []);
+      stickRef.current = true; // a fresh thread starts pinned to the latest
+      setUnseen(0);
     } else if (!dirty.current && history.data) {
       setTurns(history.data);
     }
   }, [activeId, history.data]);
+
+  // Follow new turns only when already at the bottom; otherwise surface the
+  // "new messages" bar so reading history is never interrupted.
+  useEffect(() => {
+    if (stickRef.current) {
+      const el = scrollRef.current;
+      if (el) el.scrollTop = el.scrollHeight;
+      setUnseen(0);
+    } else if (turns.length > 0) {
+      setUnseen((n) => n + 1);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [turns.length, activeId]);
+
+  /** Track whether the reader is at the bottom; that arms the follow. */
+  const onTranscriptScroll = () => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
+    stickRef.current = atBottom;
+    if (atBottom) setUnseen(0);
+  };
 
   const startNew = async () => {
     if (starting) return;
@@ -174,6 +213,7 @@ export function CothinkPanel({
     // Marking the thread dirty up front keeps history refetches from
     // clobbering the optimistic turn.
     dirty.current = true;
+    stickRef.current = true; // your own send always jumps to the latest
     setTurns((t) => [...t, { role: "user", text: message, at: Date.now() }]);
     try {
       // No thread yet? The first send starts one (like a fresh messenger).
@@ -318,53 +358,77 @@ export function CothinkPanel({
         ) : (
           <>
             {/* Transcript */}
-            <div className="min-h-0 flex-1 overflow-y-auto space-y-2 p-3">
-              {sessionsQuery.isLoading || history.isLoading ? (
-                <TranscriptSkeleton />
-              ) : sessions.length === 0 ? (
-                <div className="py-6 text-center">
-                  <p className="text-xs text-kumo-subtle">
-                    Create a session to chat with the Thinker. Each conversation is saved
-                    separately.
-                  </p>
-                  <Button
-                    variant="primary"
-                    size="sm"
-                    icon={PlusIcon}
-                    className="mt-3"
-                    loading={starting}
-                    onClick={() => void startNew()}
-                  >
-                    Start a session
-                  </Button>
-                </div>
-              ) : turns.length === 0 && !thinking ? (
-                <p className="py-4 text-center text-xs text-kumo-subtle">
-                  Send a message to start. Everything you write here is saved, so you can pick up
-                  this conversation anytime.
-                </p>
-              ) : (
-                turns.map((t, i) => (
-                  <div key={i} className={t.role === "user" ? "text-right" : undefined}>
-                    <span className="text-[10px] uppercase tracking-wide text-kumo-subtle">
-                      {t.role === "user" ? "you" : "thinker"} · {ago(t.at)}
-                    </span>
-                    {t.role === "user" ? (
-                      <p className="mt-0.5 inline-block break-words rounded-md bg-kumo-fill px-2.5 py-1.5 text-xs whitespace-pre-wrap text-kumo-strong">
-                        {t.text}
-                      </p>
-                    ) : (
-                      <div className="mt-0.5 inline-block max-w-full break-words rounded-md border border-[#ff5e1f]/20 bg-[#ff5e1f]/8 px-2.5 py-1.5 text-xs leading-relaxed text-kumo-default">
-                        <ChatText text={t.text} />
-                      </div>
-                    )}
+            <div className="relative min-h-0 flex-1">
+              <div
+                ref={scrollRef}
+                onScroll={onTranscriptScroll}
+                className="h-full overflow-y-auto space-y-2.5 p-3"
+              >
+                {sessionsQuery.isLoading || history.isLoading ? (
+                  <TranscriptSkeleton />
+                ) : sessions.length === 0 ? (
+                  <div className="py-6 text-center">
+                    <p className="text-xs text-kumo-subtle">
+                      Create a session to chat with the Thinker. Each conversation is saved
+                      separately.
+                    </p>
+                    <Button
+                      variant="primary"
+                      size="sm"
+                      icon={PlusIcon}
+                      className="mt-3"
+                      loading={starting}
+                      onClick={() => void startNew()}
+                    >
+                      Start a session
+                    </Button>
                   </div>
-                ))
-              )}
-              {thinking ? (
-                <p className="animate-pulse text-[10px] text-kumo-subtle">
-                  The Thinker is thinking…
-                </p>
+                ) : turns.length === 0 && !thinking ? (
+                  <p className="py-4 text-center text-xs text-kumo-subtle">
+                    Send a message to start. Everything you write here is saved, so you can pick up
+                    this conversation anytime.
+                  </p>
+                ) : (
+                  turns.map((t, i) => {
+                    const mine = t.role === "user";
+                    return (
+                      <div
+                        key={i}
+                        className={`flex flex-col ${mine ? "items-end" : "items-start"}`}
+                      >
+                        <span className="px-0.5 text-[10px] tracking-wide text-kumo-subtle">
+                          {mine ? "you" : "thinker"} · {ago(t.at)}
+                        </span>
+                        {mine ? (
+                          <p className="mt-1 max-w-[85%] break-words rounded-md rounded-br-sm bg-kumo-fill px-2.5 py-1.5 text-xs whitespace-pre-wrap text-kumo-strong">
+                            {t.text}
+                          </p>
+                        ) : (
+                          <div className="mt-1 max-w-[92%] break-words rounded-md rounded-bl-sm border border-[#ff5e1f]/20 bg-[#ff5e1f]/8 px-2.5 py-1.5 text-xs leading-relaxed text-kumo-default">
+                            <ChatText text={t.text} />
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })
+                )}
+                {thinking ? (
+                  <p className="animate-pulse text-[10px] text-kumo-subtle">
+                    The Thinker is thinking…
+                  </p>
+                ) : null}
+              </div>
+
+              {/* Floating "new messages" bar: only while scrolled up. */}
+              {unseen > 0 ? (
+                <button
+                  type="button"
+                  onClick={jumpToLatest}
+                  className="absolute inset-x-0 bottom-2 mx-auto flex w-fit items-center gap-1.5 rounded-full border border-[#ff5e1f]/40 bg-[#ff5e1f]/10 px-3 py-1.5 text-[11px] font-medium text-[#ff5e1f] shadow-sm transition-colors hover:bg-[#ff5e1f]/20"
+                >
+                  <ArrowDownIcon size={12} />
+                  {unseen === 1 ? "New message" : `${unseen} new messages`}
+                </button>
               ) : null}
             </div>
 
