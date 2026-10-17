@@ -1,7 +1,22 @@
-import { Select } from "@cloudflare/kumo";
+import { Combobox } from "@cloudflare/kumo";
 import { useRepo } from "../../lib/repo-context";
 
-/** Repository selector — the axis every coordination view is scoped to. */
+interface RepoOption {
+  label: string;
+  value: string;
+}
+
+/** The `""` (All repositories) option — rendered as the default. */
+const ALL: RepoOption = { label: "All repositories", value: "" };
+
+/**
+ * Repository selector — the axis every coordination view is scoped to.
+ *
+ * A Combobox, not a Select: the list is searchable (type to filter) and the
+ * dropdown is height-capped, so 200 repos stay one keystroke away instead of
+ * a full-screen menu. Selection flows through the shared repo context exactly
+ * as before.
+ */
 export function RepoPicker() {
   const { repos, repo, setRepo, isLoading } = useRepo();
 
@@ -12,23 +27,31 @@ export function RepoPicker() {
     return <span className="text-sm text-kumo-subtle">No repositories yet</span>;
   }
 
-  // `""` (All repositories) renders as the placeholder — same wording, so the
-  // trigger reads "All repositories" either way.
-  const items = [
-    { label: "All repositories", value: "" },
-    ...repos.map((r) => ({ label: r.name, value: r.name })),
-  ];
+  const items: RepoOption[] = [ALL, ...repos.map((r) => ({ label: r.name, value: r.name }))];
+  const selected = items.find((i) => i.value === repo) ?? ALL;
 
-  // `label` + `hideLabel` still renders a "Repository" label above the control,
-  // squeezing it in the header — use `aria-label` for the accessible name only.
   return (
-    <Select
-      aria-label="Repository"
-      className="w-28 min-w-0 sm:w-64"
+    <Combobox
       items={items}
-      value={repo}
-      onValueChange={(v) => setRepo(String(v ?? ""))}
-      placeholder="All repositories"
-    />
+      value={selected}
+      onValueChange={(v) => {
+        const picked = v as RepoOption | null;
+        setRepo(typeof picked?.value === "string" ? picked.value : "");
+      }}
+    >
+      {/* `label` on the Root would render a visible field label — squeeze in
+          the header; keep the accessible name on the input instead. */}
+      <Combobox.TriggerInput
+        aria-label="Repository"
+        placeholder="All repositories"
+        className="w-40 min-w-0 sm:w-64"
+      />
+      <Combobox.Content className="max-h-72 overflow-y-auto">
+        <Combobox.List>
+          {(item: RepoOption) => <Combobox.Item value={item}>{item.label}</Combobox.Item>}
+        </Combobox.List>
+        <Combobox.Empty>No repositories</Combobox.Empty>
+      </Combobox.Content>
+    </Combobox>
   );
 }

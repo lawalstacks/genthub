@@ -103,6 +103,14 @@ export function CommandMenu() {
         value={search}
         onValueChange={setSearch}
         itemToStringValue={(item: CommandItem) => item.title}
+        // Kumo's palette defaults to showing everything (the consumer filters).
+        // Without this, typing changed the input but never the results — the
+        // header search silently matched nothing.
+        filter={(item: CommandItem, query: string) => {
+          const q = query.trim().toLowerCase();
+          if (!q) return true;
+          return item.title.toLowerCase().includes(q);
+        }}
         onSelect={(item: CommandItem) => runItem(item)}
         getSelectableItems={(list: CommandItem[]) => list}
       >
