@@ -3,7 +3,16 @@ import type { Intent, Lease, Scope } from "@genthub/contracts";
 import { canonicalScope, leaseDecision } from "@genthub/core";
 import { drizzle, type DrizzleSqliteDODatabase } from "drizzle-orm/durable-sqlite";
 import { and, asc, count, desc, eq, gt, lte, min, sql } from "drizzle-orm";
-import { coordinatorEvents, contextRows, coordinatorSchema, counters, leases } from "./coordinator.schema";
+import {
+  coordinatorEvents,
+  contextRows,
+  coordinatorSchema,
+  counters,
+  deadlines,
+  leases,
+  wakes,
+} from "./coordinator.schema";
+import { settingsService } from "../settings/settings.service";
 
 /**
  * RepoCoordinator — the heart of genthub's coordination layer (Phase 1).
@@ -44,6 +53,12 @@ export interface CoordinatorStats {
   granted: number;
   denied: number;
   expired: number;
+  /** Wakeups queued for the Thinker that have not been delivered yet. */
+  wakesPending: number;
+  /** Wakeups that exhausted their retry budget (each also on the live bus). */
+  wakesAbandoned: number;
+  /** Fact-anchored timers currently armed for this repo. */
+  deadlinesActive: number;
 }
 
 export interface CoordinatorEvent {
@@ -71,6 +86,137 @@ const MAX_TTL_MS = 60 * 60 * 1000;
 function clampTtl(ttlMs: number | undefined): number {
   if (!Number.isFinite(ttlMs)) return 60_000;
   return Math.min(Math.max(ttlMs as number, MIN_TTL_MS), MAX_TTL_MS);
+}
+
+// ---------------------------------------------------------------------------
+// Wake classification — the fact → attention contract (pure, unit-tested).
+//
+// Every wakeup traces to a recorded fact. Immediate wakes ride the event
+// itself; "nobody finished the job" cases ride a fact-anchored deadline
+// armed in the same transaction. Nothing polls: the DO alarm fires exactly
+// when a specific fact has waited too long, and the Thinker guards entity
+// state before spending a model call, so late or duplicate deliveries are
+// harmless (at-least-once end to end).
+// ---------------------------------------------------------------------------
+
+/** Escalation ladder for "pending too long" facts: re-arm until exhausted. */
+export const DEADLINE_POLICY = {
+  /** A second-party review nobody answers: nag the lane, then the boss. */
+  review_aging: { intervalMs: 4 * 60 * 60 * 1000, maxFires: 3 },
+  /** A good diff (approved or run-done) nobody landed: route it or drop it. */
+  change_unpromoted: { intervalMs: 30 * 60 * 1000, maxFires: 3 },
+  /** A blocked/failed task with no live run: re-plan it. */
+  task_stalled: { intervalMs: 60 * 60 * 1000, maxFires: 3 },
+} as const;
+export type DeadlineKind = keyof typeof DEADLINE_POLICY;
+
+/** Retry schedule for a wake the Thinker did not accept (or was down). */
+export const WAKE_RETRY_MS = [30_000, 120_000, 600_000, 1_800_000, 3_600_000] as const;
+export const MAX_WAKE_ATTEMPTS = WAKE_RETRY_MS.length + 1;
+
+export interface WakeDraft {
+  /** Idempotency key the Thinker dedupes on (`evt:<event seq>`). */
+  key: string;
+  kind: string;
+  repoName: string;
+  entityKey: string;
+  detail: Record<string, unknown>;
+}
+
+export interface Classification {
+  wakes: WakeDraft[];
+  arm: Array<{ kind: DeadlineKind; entityKey: string; repoName: string; detail: Record<string, unknown> }>;
+  cancel: Array<{ kind: DeadlineKind; entityKey: string }>;
+}
+
+/**
+ * Map one recorded coordinator event to its follow-up work. Pure so the
+ * whole policy is pinned by tests without a Durable Object in the loop.
+ * Wake kinds are routed by the Thinker: lane-local facts poke the repo's
+ * lead; boss facts (nothing landed, task stalled) also run a supervisor
+ * turn. `deadline.*` events are classified here as a no-op — their wake
+ * is inserted when the deadline fires, not when it is armed.
+ */
+export function classifyEvent(
+  type: string,
+  p: { changeId?: string; agentId?: string; repoName?: string; detail?: unknown },
+  seq: number,
+): Classification {
+  const out: Classification = { wakes: [], arm: [], cancel: [] };
+  const repoName = p.repoName ?? "";
+  const detail = (p.detail ?? {}) as Record<string, unknown>;
+  const wake = (kind: string, entityKey: string, d: Record<string, unknown>) => {
+    if (!repoName || !entityKey) return;
+    out.wakes.push({ key: `evt:${seq}`, kind, repoName, entityKey, detail: d });
+  };
+  const arm = (kind: DeadlineKind, entityKey: string, d: Record<string, unknown>) => {
+    if (!repoName || !entityKey) return;
+    out.arm.push({ kind, entityKey, repoName, detail: d });
+  };
+  const cancel = (kind: DeadlineKind, entityKey: string) => {
+    if (!entityKey) return;
+    out.cancel.push({ kind, entityKey });
+  };
+
+  switch (type) {
+    case "run.failed": {
+      const runId = String(detail.runId ?? "");
+      const taskId = String(detail.taskId ?? "");
+      wake("run_failed", runId, { runId, taskId, error: detail.error ?? null });
+      arm("task_stalled", taskId, { taskId, runId });
+      break;
+    }
+    case "run.finished": {
+      const runId = String(detail.runId ?? "");
+      const taskId = String(detail.taskId ?? "");
+      const changeId = detail.changeId ? String(detail.changeId) : null;
+      const status = String(detail.status ?? "failed");
+      if (status === "done") {
+        cancel("task_stalled", taskId);
+        if (changeId) {
+          // Ran green and never landed: the deadline, not an immediate
+          // wake — the lane just reported success, give it room first.
+          if (detail.merge) cancel("change_unpromoted", changeId);
+          else arm("change_unpromoted", changeId, { changeId, runId, taskId, cause: "run_done_never_landed" });
+        }
+      } else if (status === "blocked") {
+        wake("run_blocked", runId, { runId, taskId, changeId });
+        arm("task_stalled", taskId, { taskId, runId });
+      } else {
+        wake("run_failed", runId, { runId, taskId, error: detail.error ?? null });
+        arm("task_stalled", taskId, { taskId, runId });
+      }
+      break;
+    }
+    case "review.requested": {
+      const changeId = p.changeId ?? "";
+      wake("review_requested", changeId, { changeId, requestedFrom: detail.requestedFrom ?? null });
+      arm("review_aging", changeId, { changeId });
+      break;
+    }
+    case "review.responded": {
+      const changeId = p.changeId ?? "";
+      cancel("review_aging", changeId);
+      if (detail.verdict === "approved") {
+        // Now landable — nobody's job to notice except a deadline.
+        arm("change_unpromoted", changeId, { changeId, cause: "approved_never_promoted" });
+      } else {
+        wake("review_rejected", changeId, { changeId, reason: detail.reason ?? null });
+      }
+      break;
+    }
+    case "lease.expired": {
+      wake("lease_expired", p.changeId ?? "", { changeId: p.changeId ?? null, agentId: p.agentId ?? null });
+      break;
+    }
+    case "lease.released": {
+      // Merged or abandoned — either way the promote/aging ladders stop.
+      cancel("change_unpromoted", p.changeId ?? "");
+      cancel("review_aging", p.changeId ?? "");
+      break;
+    }
+  }
+  return out;
 }
 
 export class RepoCoordinator extends DurableObject<Env> {
@@ -141,6 +287,37 @@ export class RepoCoordinator extends DurableObject<Env> {
         updated_at INTEGER NOT NULL
       );
     `);
+    // Fact-anchored timers + the wakeup outbox for the Thinker.
+    this.db.run(sql`
+      CREATE TABLE IF NOT EXISTS deadlines (
+        id TEXT PRIMARY KEY,
+        kind TEXT NOT NULL,
+        entity_key TEXT NOT NULL,
+        repo_name TEXT NOT NULL,
+        detail TEXT,
+        due_at INTEGER NOT NULL,
+        interval_ms INTEGER NOT NULL,
+        fired_count INTEGER NOT NULL DEFAULT 0,
+        max_fires INTEGER NOT NULL,
+        status TEXT NOT NULL DEFAULT 'active',
+        created_at INTEGER NOT NULL
+      );
+    `);
+    this.db.run(sql`CREATE INDEX IF NOT EXISTS idx_deadlines_due ON deadlines(status, due_at);`);
+    this.db.run(sql`
+      CREATE TABLE IF NOT EXISTS wakes (
+        key TEXT PRIMARY KEY,
+        kind TEXT NOT NULL,
+        repo_name TEXT NOT NULL,
+        entity_key TEXT NOT NULL,
+        detail TEXT,
+        status TEXT NOT NULL DEFAULT 'pending',
+        deliver_by INTEGER NOT NULL,
+        attempts INTEGER NOT NULL DEFAULT 0,
+        created_at INTEGER NOT NULL
+      );
+    `);
+    this.db.run(sql`CREATE INDEX IF NOT EXISTS idx_wakes_pending ON wakes(status, deliver_by);`);
   }
 
   // -------------------------------------------------------------------------
@@ -280,11 +457,29 @@ export class RepoCoordinator extends DurableObject<Env> {
         .from(leases)
         .where(eq(leases.status, "active"))
         .get();
+      const pendingWakes = this.db
+        .select({ n: count() })
+        .from(wakes)
+        .where(eq(wakes.status, "pending"))
+        .get();
+      const abandonedWakes = this.db
+        .select({ n: count() })
+        .from(wakes)
+        .where(eq(wakes.status, "abandoned"))
+        .get();
+      const activeDeadlines = this.db
+        .select({ n: count() })
+        .from(deadlines)
+        .where(eq(deadlines.status, "active"))
+        .get();
       return {
         active: activeRow?.n ?? 0,
         granted: this.counter("granted"),
         denied: this.counter("denied"),
         expired: this.counter("expired"),
+        wakesPending: pendingWakes?.n ?? 0,
+        wakesAbandoned: abandonedWakes?.n ?? 0,
+        deadlinesActive: activeDeadlines?.n ?? 0,
       };
     });
     this.flush();
@@ -360,6 +555,10 @@ export class RepoCoordinator extends DurableObject<Env> {
       });
     });
     this.flush();
+    // Run facts are attention facts: try the wake now; a failure schedules
+    // its own retry via the alarm (deliverSafely never breaks the caller).
+    await this.deliverSafely();
+    await this.syncAlarm();
   }
 
   /**
@@ -386,6 +585,33 @@ export class RepoCoordinator extends DurableObject<Env> {
       });
     });
     this.flush();
+    // Reviews are attention facts (requested / rejected / approved-but-
+    // unlanded): deliver the wake now, retry via the alarm on failure.
+    await this.deliverSafely();
+    await this.syncAlarm();
+  }
+
+  /**
+   * Arm a fact-anchored timer directly (RPC). Used by tests and the
+   * one-shot bootstrap for facts that predate this pipeline: the same
+   * coalescing rules as event-driven arming (earliest due wins).
+   */
+  async armDeadline(input: {
+    kind: DeadlineKind;
+    entityKey: string;
+    repoName: string;
+    detail?: Record<string, unknown>;
+    dueAt?: number;
+  }): Promise<{ armed: boolean; dueAt: number }> {
+    const policy = DEADLINE_POLICY[input.kind];
+    if (!policy) throw new Error(`unknown deadline kind "${input.kind}"`);
+    const now = Date.now();
+    const dueAt = Math.max(input.dueAt ?? now + policy.intervalMs, now);
+    const result = this.ctx.storage.transactionSync(() =>
+      this.armDeadlineRow(input.kind, input.entityKey, input.repoName, input.detail ?? {}, dueAt, now),
+    );
+    await this.syncAlarm();
+    return result;
   }
 
   // -------------------------------------------------------------------------
@@ -638,13 +864,26 @@ export class RepoCoordinator extends DurableObject<Env> {
   // Alarm — reclaim leases from dead agents.
   // -------------------------------------------------------------------------
 
-  async alarm(): Promise<void> {
+  /**
+   * Run every due piece of repo work in one transaction: expire leases,
+   * fire due deadlines, then a delivery pass and a timer re-sync. This IS
+   * the DO alarm body; it is also a public RPC so the ladder is directly
+   * exercisable (tests, operator nudge) without waiting on wall-clock.
+   * Everything it touches is due-by-fact — there is nothing to sweep.
+   */
+  async processDueWork(): Promise<void> {
     const now = Date.now();
     this.ctx.storage.transactionSync(() => {
       this.expireLeases(now);
+      this.fireDueDeadlines(now);
     });
     this.flush();
+    await this.deliverSafely();
     await this.syncAlarm();
+  }
+
+  async alarm(): Promise<void> {
+    await this.processDueWork();
   }
 
   // -------------------------------------------------------------------------
@@ -696,17 +935,39 @@ export class RepoCoordinator extends DurableObject<Env> {
     return true;
   }
 
+  /**
+   * The alarm is this repo's single timer: it fires at the earliest of the
+   * three fact-anchored needs — a lease expiring, a deadline coming due, a
+   * wake retry coming due. Nothing else schedules work, so an idle repo's
+   * DO never wakes.
+   */
   private async syncAlarm(): Promise<void> {
-    const row = this.db
-      .select({ next: min(leases.expiresAt) })
-      .from(leases)
-      .where(eq(leases.status, "active"))
-      .get();
-    const next = row?.next ?? null;
-    if (next === null) {
+    const leaseNext =
+      this.db
+        .select({ next: min(leases.expiresAt) })
+        .from(leases)
+        .where(eq(leases.status, "active"))
+        .get()?.next ?? null;
+    const deadlineNext =
+      this.db
+        .select({ next: min(deadlines.dueAt) })
+        .from(deadlines)
+        .where(eq(deadlines.status, "active"))
+        .get()?.next ?? null;
+    const wakeNext =
+      this.db
+        .select({ next: min(wakes.deliverBy) })
+        .from(wakes)
+        .where(eq(wakes.status, "pending"))
+        .get()?.next ?? null;
+    const candidates = [leaseNext, deadlineNext, wakeNext].filter(
+      (v): v is number => v !== null,
+    );
+    if (candidates.length === 0) {
       await this.ctx.storage.deleteAlarm();
       return;
     }
+    const next = Math.min(...candidates);
     const existing = await this.ctx.storage.getAlarm();
     if (existing === null || next < existing) {
       await this.ctx.storage.setAlarm(next);
@@ -735,10 +996,11 @@ export class RepoCoordinator extends DurableObject<Env> {
       })
       .returning({ seq: coordinatorEvents.seq })
       .get();
+    const seq = inserted?.seq ?? 0;
 
     // Queue for the SSE stream; flushed once the enclosing transaction commits.
     this.pending.push({
-      seq: inserted?.seq ?? 0,
+      seq,
       type,
       changeId: p.changeId ?? null,
       agentId: p.agentId ?? null,
@@ -746,6 +1008,220 @@ export class RepoCoordinator extends DurableObject<Env> {
       detail: p.detail ?? null,
       createdAt: p.now,
     });
+
+    // Fact → attention, in the SAME transaction as the fact: every recorded
+    // event gets its wakeup/deadline follow-up, so no code path can record
+    // a fact and forget to make it felt. Wakes land in the outbox; deadline
+    // arms coalesce (earliest due wins — a timer is never extended).
+    const classified = classifyEvent(type, p, seq);
+    for (const draft of classified.wakes) this.insertWake(draft, p.now);
+    for (const arm of classified.arm) {
+      const policy = DEADLINE_POLICY[arm.kind];
+      this.armDeadlineRow(arm.kind, arm.entityKey, arm.repoName, arm.detail, p.now + policy.intervalMs, p.now);
+    }
+    for (const c of classified.cancel) {
+      this.db
+        .update(deadlines)
+        .set({ status: "exhausted" })
+        .where(
+          and(
+            eq(deadlines.kind, c.kind),
+            eq(deadlines.entityKey, c.entityKey),
+            eq(deadlines.status, "active"),
+          ),
+        )
+        .run();
+    }
+  }
+
+  /** Insert a wakeup into the outbox (idempotent on its key). */
+  private insertWake(
+    draft: { key: string; kind: string; repoName: string; entityKey: string; detail: Record<string, unknown> },
+    now: number,
+  ): void {
+    this.db
+      .insert(wakes)
+      .values({
+        key: draft.key,
+        kind: draft.kind,
+        repoName: draft.repoName,
+        entityKey: draft.entityKey,
+        detail: JSON.stringify(draft.detail),
+        status: "pending",
+        deliverBy: now,
+        attempts: 0,
+        createdAt: now,
+      })
+      .onConflictDoNothing()
+      .run();
+  }
+
+  /**
+   * Arm (or coalesce) one fact-anchored timer. An existing active timer for
+   * the same fact keeps its earlier due date — re-arming never extends a
+   * deadline the fact has already earned.
+   */
+  private armDeadlineRow(
+    kind: DeadlineKind,
+    entityKey: string,
+    repoName: string,
+    detail: Record<string, unknown>,
+    dueAt: number,
+    now: number,
+  ): { armed: boolean; dueAt: number } {
+    const policy = DEADLINE_POLICY[kind];
+    const existing = this.db
+      .select()
+      .from(deadlines)
+      .where(
+        and(
+          eq(deadlines.kind, kind),
+          eq(deadlines.entityKey, entityKey),
+          eq(deadlines.status, "active"),
+        ),
+      )
+      .get();
+    if (existing) {
+      if (dueAt >= existing.dueAt) return { armed: false, dueAt: existing.dueAt };
+      this.db.update(deadlines).set({ dueAt }).where(eq(deadlines.id, existing.id)).run();
+      return { armed: true, dueAt };
+    }
+    this.db
+      .insert(deadlines)
+      .values({
+        id: crypto.randomUUID(),
+        kind,
+        entityKey,
+        repoName,
+        detail: JSON.stringify(detail),
+        dueAt,
+        intervalMs: policy.intervalMs,
+        firedCount: 0,
+        maxFires: policy.maxFires,
+        status: "active",
+        createdAt: now,
+      })
+      .run();
+    return { armed: true, dueAt };
+  }
+
+  /**
+   * Fire every deadline that has come due: count the firing, re-arm for
+   * the next rung of the ladder (or exhaust at maxFires), and insert the
+   * wake. `firedCount` rides the wake so the Thinker can escalate (lane
+   * lead first, supervisor once it repeats).
+   */
+  private fireDueDeadlines(now: number): void {
+    const due = this.db
+      .select()
+      .from(deadlines)
+      .where(and(eq(deadlines.status, "active"), lte(deadlines.dueAt, now)))
+      .all();
+    for (const d of due) {
+      const firedCount = d.firedCount + 1;
+      const exhausted = firedCount >= d.maxFires;
+      this.db
+        .update(deadlines)
+        .set({
+          firedCount,
+          status: exhausted ? "exhausted" : "active",
+          dueAt: exhausted ? d.dueAt : now + d.intervalMs,
+        })
+        .where(eq(deadlines.id, d.id))
+        .run();
+      const detail = { ...((d.detail ? JSON.parse(d.detail) : {}) as Record<string, unknown>), deadlineId: d.id, firedCount };
+      this.record(`deadline.${d.kind}`, { repoName: d.repoName, detail, now });
+      this.insertWake(
+        { key: `dl:${d.id}:${firedCount}`, kind: d.kind, repoName: d.repoName, entityKey: d.entityKey, detail },
+        now,
+      );
+    }
+  }
+
+  /**
+   * Deliver due wakeups to the Thinker (`POST {thinker}/event`, LEDGER
+   * bearer — same connection resolution as the cothink relay). Best-effort
+   * with bounded backoff: a failure schedules a retry on the DO alarm;
+   * after MAX_WAKE_ATTEMPTS the wake is abandoned, recorded on the live
+   * bus and counted — a dropped wakeup is loud, never silent.
+   */
+  private async deliverPendingWakes(): Promise<void> {
+    const now = Date.now();
+    const due = this.db
+      .select()
+      .from(wakes)
+      .where(and(eq(wakes.status, "pending"), lte(wakes.deliverBy, now)))
+      .orderBy(asc(wakes.deliverBy))
+      .limit(10)
+      .all();
+    if (due.length === 0) return;
+    const conn = await settingsService(this.env).supervisorConnection();
+    for (const row of due) {
+      const delivered = await this.deliverWake(row, conn);
+      if (delivered) {
+        this.db.update(wakes).set({ status: "delivered" }).where(eq(wakes.key, row.key)).run();
+        this.bump("wakes_delivered");
+        continue;
+      }
+      const attempts = row.attempts + 1;
+      if (attempts >= MAX_WAKE_ATTEMPTS) {
+        this.db.update(wakes).set({ status: "abandoned", attempts }).where(eq(wakes.key, row.key)).run();
+        this.bump("wakes_abandoned");
+        this.ctx.storage.transactionSync(() => {
+          this.record("wake.abandoned", {
+            repoName: row.repoName,
+            detail: { key: row.key, kind: row.kind, entityKey: row.entityKey, attempts },
+            now,
+          });
+        });
+        console.error(`[coordinator] wake ${row.key} (${row.kind}) abandoned after ${attempts} attempts`);
+      } else {
+        const retryIn = WAKE_RETRY_MS[Math.min(attempts - 1, WAKE_RETRY_MS.length - 1)] as number;
+        this.db
+          .update(wakes)
+          .set({ attempts, deliverBy: now + retryIn })
+          .where(eq(wakes.key, row.key))
+          .run();
+      }
+    }
+  }
+
+  private async deliverWake(
+    row: typeof wakes.$inferSelect,
+    conn: { url?: string; token?: string },
+  ): Promise<boolean> {
+    // No Thinker connected on this deployment: retryable, not fatal — a
+    // connection can be configured later and the outbox delivers itself.
+    if (!conn.url || !conn.token) return false;
+    try {
+      const res = await fetch(`${conn.url}/event`, {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${conn.token}`,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({
+          key: row.key,
+          kind: row.kind,
+          repoName: row.repoName,
+          entityKey: row.entityKey,
+          detail: row.detail ? (JSON.parse(row.detail) as unknown) : null,
+        }),
+        signal: AbortSignal.timeout(15_000),
+      });
+      return res.ok;
+    } catch {
+      return false;
+    }
+  }
+
+  /** Run a delivery pass, never letting it break the caller's write path. */
+  private async deliverSafely(): Promise<void> {
+    try {
+      await this.deliverPendingWakes();
+    } catch (e) {
+      console.error("[coordinator] wake delivery pass failed", e);
+    }
   }
 
   private bump(name: string, delta = 1): void {

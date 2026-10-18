@@ -52,10 +52,27 @@ export interface CoordinatorClient {
   }): Promise<void>;
   /** Open the repo's live event feed (WebSocket upgrade or SSE fallback). */
   fetch(request: Request): Promise<Response>;
+  /**
+   * Run all due work now: expire leases, fire due deadlines, deliver
+   * pending wakes, re-sync the single timer. The DO alarm's body, also
+   * callable directly (tests, operator nudge) — due-by-fact only.
+   */
+  processDueWork(): Promise<void>;
   /** Current living-context rows (origin, plan, decisions, lessons) — DO memory, never D1. */
   currentContext(): Promise<ContextRow[]>;
   /** Upsert one context row; the coordinator supersedes stale entries in place. */
   upsertContext(input: { key: string; value: string; updatedBy?: string }): Promise<ContextRow>;
+  /**
+   * Arm a fact-anchored timer (tests + the one-shot bootstrap for facts
+   * that predate the event pipeline). Earliest due date wins on re-arm.
+   */
+  armDeadline(input: {
+    kind: "review_aging" | "change_unpromoted" | "task_stalled";
+    entityKey: string;
+    repoName: string;
+    detail?: Record<string, unknown>;
+    dueAt?: number;
+  }): Promise<{ armed: boolean; dueAt: number }>;
 }
 
 /**

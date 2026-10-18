@@ -17,6 +17,7 @@ import { runsService } from "./modules/runs/runs.service";
 import { fleetRouter } from "./modules/fleet/fleet.route";
 import { settingsRouter } from "./modules/settings/settings.route";
 import { reviewsRouter } from "./modules/reviews/reviews.route";
+import { wakesRouter } from "./modules/wakes/wakes.route";
 
 // Durable Object class must be exported from the Worker entry for Wrangler to
 // bind it. One RepoCoordinator instance per repository.
@@ -54,6 +55,7 @@ app.route("/runs", runsRouter);
 app.route("/fleet", fleetRouter);
 app.route("/settings", settingsRouter);
 app.route("/reviews", reviewsRouter);
+app.route("/wakes", wakesRouter);
 app.route("/", authRouter); // /v1/session + /v1/auth/*
 
 // OpenAPI document + Scalar API reference (the live "preview" of the API).

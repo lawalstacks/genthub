@@ -53,6 +53,61 @@ export const coordinatorEvents = sqliteTable("events", {
  * lives HERE in the coordinator's DO SQLite — never in D1 (which would turn
  * into a plan-churn dump). Dispatch injects a snapshot of these rows.
  */
+/**
+ * Fact-anchored timers. Armed in the same transaction that records the
+ * pending fact (a review requested, a change that finished without
+ * landing), fired on the DO alarm exactly when that fact has waited too
+ * long. No periodic sweep exists anywhere: every wakeup traces to a fact
+ * and its own deadline.
+ */
+export const deadlines = sqliteTable(
+  "deadlines",
+  {
+    id: text("id").primaryKey(),
+    /** review_aging | change_unpromoted | task_stalled */
+    kind: text("kind").notNull(),
+    /** The fact this timer belongs to (change id / task id). */
+    entityKey: text("entity_key").notNull(),
+    repoName: text("repo_name").notNull(),
+    /** JSON context carried into the wake when the deadline fires. */
+    detail: text("detail"),
+    dueAt: integer("due_at").notNull(),
+    /** Re-arm interval while the fact stays unresolved (escalation ladder). */
+    intervalMs: integer("interval_ms").notNull(),
+    firedCount: integer("fired_count").notNull().default(0),
+    maxFires: integer("max_fires").notNull(),
+    /** active | exhausted */
+    status: text("status").notNull().default("active"),
+    createdAt: integer("created_at").notNull(),
+  },
+  (t) => [index("idx_deadlines_due").on(t.status, t.dueAt)],
+);
+
+/**
+ * The outbox of wakeups for the Thinker. Written in the same transaction
+ * as the event that justifies it, delivered best-effort immediately and
+ * retried on the DO alarm with bounded backoff; the Thinker dedupes on
+ * `key` and guards entity state, so at-least-once is safe end to end.
+ */
+export const wakes = sqliteTable(
+  "wakes",
+  {
+    /** Stable idempotency key: `evt:<seq>` or `dl:<deadlineId>:<fire>`. */
+    key: text("key").primaryKey(),
+    /** run_failed | run_blocked | review_requested | … (see classifyEvent). */
+    kind: text("kind").notNull(),
+    repoName: text("repo_name").notNull(),
+    entityKey: text("entity_key").notNull(),
+    detail: text("detail"),
+    /** pending | delivered | abandoned */
+    status: text("status").notNull().default("pending"),
+    deliverBy: integer("deliver_by").notNull(),
+    attempts: integer("attempts").notNull().default(0),
+    createdAt: integer("created_at").notNull(),
+  },
+  (t) => [index("idx_wakes_pending").on(t.status, t.deliverBy)],
+);
+
 export const contextRows = sqliteTable("context", {
   key: text("key").primaryKey(),
   value: text("value").notNull(),
@@ -60,4 +115,4 @@ export const contextRows = sqliteTable("context", {
   updatedAt: integer("updated_at").notNull(),
 });
 
-export const coordinatorSchema = { leases, counters, coordinatorEvents, contextRows };
+export const coordinatorSchema = { leases, counters, coordinatorEvents, contextRows, deadlines, wakes };

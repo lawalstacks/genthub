@@ -5,6 +5,7 @@ import { forkNameFor } from "../../lib/fork-name";
 import type { CreateTaskInput } from "./tasks.types";
 import { tasksRepository } from "./tasks.repository";
 import { agentsService } from "../agents/agents.service";
+import { coordinatorFor } from "../coordinator/coordinator.client";
 import { runsService } from "../runs/runs.service";
 import { reposRepository } from "../repos/repos.repository";
 import { reposService } from "../repos/repos.service";
@@ -192,6 +193,15 @@ export function tasksService(env: Env) {
       } catch (e) {
         const detail = e instanceof Error ? e.message : String(e);
         await runsService(env).markFailed(run.id, `fork failed: ${detail}`);
+        // A fork failure is still a run failure: record it on the bus so
+        // the wake pipeline hears it exactly like any other failed run.
+        await coordinatorFor(env, repoName).recordRun({
+          type: "run.failed",
+          repoName,
+          runId: run.id,
+          taskId: run.taskId,
+          detail: { error: `fork failed: ${detail}`.slice(0, 400) },
+        });
         throw new AppError(502, `could not fork "${repoName}": ${detail}`, "fork_failed");
       }
       await runsService(env).setForkRepo(run.id, forkRepo);
