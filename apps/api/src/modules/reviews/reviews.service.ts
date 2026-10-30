@@ -23,11 +23,15 @@ import { reviewsRepository } from "./reviews.repository";
 export function reviewsService(env: Env) {
   const repo = reviewsRepository(env);
 
-  /** The actor's stable identity string (agents/users); admin gets a label. */
+  /** The actor's stable identity string (agents/users); admin and the
+   *  platform supervisor get labels. The supervisor is the platform-wide
+   *  authority (see Actor) — without this it 401'd on every review call,
+   *  which silently stranded validated changes. */
   const identityOf = (actor: Actor | undefined): string => {
     const id = createdByOf(actor);
     if (id) return id;
     if (actor?.kind === "admin") return "admin";
+    if (actor?.kind === "supervisor") return "supervisor";
     throw new AppError(401, "unauthorized", "unauthorized");
   };
 
@@ -113,7 +117,8 @@ export function reviewsService(env: Env) {
       if (
         request.requestedFrom &&
         request.requestedFrom !== responder &&
-        actor?.kind !== "admin"
+        actor?.kind !== "admin" &&
+        actor?.kind !== "supervisor"
       ) {
         throw AppError.forbidden(
           `this review was requested from ${request.requestedFrom}`,
