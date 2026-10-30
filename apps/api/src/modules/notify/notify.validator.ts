@@ -6,11 +6,12 @@ export const NotifyBody = z
   .object({
     repo: z.string().min(1).max(128).openapi({ description: "Repo the verdict is about." }),
     kind: z
-      .enum(["note", "verdict", "warning"])
+      .enum(["note", "verdict", "warning", "wake"])
       .optional()
       .default("note")
       .openapi({
-        description: "note = FYI, verdict = a decision, warning = trouble ahead.",
+        description:
+          "note = FYI, verdict = a decision, warning = trouble ahead, wake = an autonomous wake turn's own line (why it woke, what it did).",
         example: "verdict",
       }),
     message: z

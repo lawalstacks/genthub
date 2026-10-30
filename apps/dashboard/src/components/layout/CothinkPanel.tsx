@@ -46,6 +46,7 @@ const NOTE_LABEL: Record<string, string> = {
   verdict: "decision",
   warning: "warning",
   note: "note",
+  wake: "wake",
 };
 
 /**
