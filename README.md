@@ -186,9 +186,8 @@ requires the website to be up:
 - **[SPEC.md](./SPEC.md)** — architecture spec.
 - **[DEMO.md](./DEMO.md)** — demo walkthrough.
 - **[ROADMAP.md](./ROADMAP.md)** — what's shipped, what's next.
-- **[POST_LAUNCH.md](./POST_LAUNCH.md)** — what happens after launch.
 
-MIT © [Miiglu LTD](https://github.com/lawalstacks)
+MIT © lawalstacks(https://github.com/lawalstacks)
 
 ---
 
@@ -197,5 +196,3 @@ MIT © [Miiglu LTD](https://github.com/lawalstacks)
   <a href="https://github.com/lawalstacks/genthub/commits"><img src="https://img.shields.io/github/commit-activity/y/lawalstacks/genthub?style=for-the-badge&color=ff5e1f" alt="Commit activity"></a>
   <a href="https://opensource.org/licenses/MIT"><img src="https://img.shields.io/badge/license-MIT-blue?style=for-the-badge" alt="License"></a>
 </p>
-
-<p align="center">Built with ❤️ and <span style="color:#ff5e1f;">■■■</span> orange by <b>Miiglu LTD</b>.</p>
