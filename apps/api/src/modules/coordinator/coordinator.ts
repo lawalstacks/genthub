@@ -215,6 +215,16 @@ export function classifyEvent(
       cancel("review_aging", p.changeId ?? "");
       break;
     }
+    case "question.answered": {
+      const questionId = String(detail.questionId ?? "");
+      wake("question_answered", questionId, {
+        questionId,
+        taskId: detail.taskId ?? null,
+        changeId: detail.changeId ?? null,
+        answer: detail.answer ?? null,
+      });
+      break;
+    }
   }
   return out;
 }
@@ -587,6 +597,33 @@ export class RepoCoordinator extends DurableObject<Env> {
     this.flush();
     // Reviews are attention facts (requested / rejected / approved-but-
     // unlanded): deliver the wake now, retry via the alarm on failure.
+    await this.deliverSafely();
+    await this.syncAlarm();
+  }
+
+  /**
+   * Record that a question was answered — an attention fact. Delivers the
+   * `question_answered` wake immediately so the supervisor resumes the
+   * lane, retried via the alarm on failure.
+   */
+  async recordQuestion(input: {
+    questionId: string;
+    repoName: string;
+    agentId?: string;
+    changeId?: string;
+    detail?: Record<string, unknown>;
+  }): Promise<void> {
+    const now = Date.now();
+    this.ctx.storage.transactionSync(() => {
+      this.record("question.answered", {
+        changeId: input.changeId ?? undefined,
+        agentId: input.agentId ?? undefined,
+        repoName: input.repoName,
+        detail: input.detail,
+        now,
+      });
+    });
+    this.flush();
     await this.deliverSafely();
     await this.syncAlarm();
   }

@@ -73,6 +73,15 @@ export interface CoordinatorClient {
     detail?: Record<string, unknown>;
     dueAt?: number;
   }): Promise<{ armed: boolean; dueAt: number }>;
+  /** Record that a question was answered — delivers the `question_answered`
+   * wake immediately so the supervisor resumes the lane. */
+  recordQuestion(input: {
+    questionId: string;
+    repoName: string;
+    agentId?: string;
+    changeId?: string;
+    detail?: Record<string, unknown>;
+  }): Promise<void>;
 }
 
 /**

@@ -526,4 +526,35 @@ export function registerTools(server: McpServer, api: ApiClient): void {
     },
     ({ repo, change, limit }) => guard(() => api.request("GET", `/v1/activity${qs({ repo, change, limit })}`)),
   );
+
+  server.registerTool(
+    "genthub_ask",
+    {
+      description:
+        "Ask a question the agent cannot answer alone and block the lane until the operator answers. Posts the question to the repo's feed and parks the task `blocked`. The operator's answer wakes the supervisor to resume.",
+      inputSchema: {
+        repo: z.string(),
+        question: z.string().min(1).max(2000),
+        options: z.array(z.string().min(1).max(200)).optional().describe("Suggested answers the operator can pick from"),
+        taskId: z.string().optional(),
+        changeId: z.string().optional(),
+        runId: z.string().optional(),
+        agentId: z.string().optional(),
+      },
+    },
+    (args) => guard(() => api.request("POST", "/v1/questions", args)),
+  );
+
+  server.registerTool(
+    "genthub_answer_question",
+    {
+      description:
+        "Answer an open question and unblock the lane. Posts the answer to the repo's feed and wakes the supervisor to resume the lane. Requires the supervisor (LEDGER_TOKEN) or admin credential.",
+      inputSchema: {
+        questionId: z.string(),
+        answer: z.string().min(1).max(2000),
+      },
+    },
+    (args) => guard(() => api.request("POST", `/v1/questions/${args.questionId}/answer`, { answer: args.answer })),
+  );
 }

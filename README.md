@@ -48,8 +48,9 @@ Cloudflare Artifacts ── git-compatible repos; every push emits
 ```
 
 Three workers (API + console, runner, MCP), one D1 database, two Workflows, two Durable
-Objects, one queue, one container image, one Artifacts namespace. The full provisioning
-list is in [the deploy docs](https://genthub.miiglu.com/docs#deploy) — or run `./setup.sh`.
+Objects, one queue, one container image, one Artifacts namespace. One command provisions it
+all: `./setup.sh`. The steps below run the same thing manually, so you don't need the docs
+page to be reachable.
 
 ## Quickstart
 
@@ -71,17 +72,57 @@ assistant's MCP config:
 Then just ask: *"build X using genthub"* — the assistant decomposes the goal into scoped
 tasks, dispatches sandboxes, watches the runs, and feeds back corrections.
 
-**Self-host** on your own Cloudflare account (paid plan for Containers):
+## Self-host (no docs page required)
+
+**Prerequisites:** a paid Cloudflare account (Containers), Node 20+, pnpm, and
+`pnpm exec wrangler login` completed.
 
 ```bash
 git clone https://github.com/lawalstacks/genthub && cd genthub
-./setup.sh        # D1 + queue + migrations + all three workers + secrets
 ```
 
-Step-by-step (including what each deploy provisions — Workflows, Durable Objects,
-Artifacts, the container image, the push-event trigger) is in
-[the deploy docs](https://genthub.miiglu.com/docs#deploy). Self-host the MCP server too:
-deploy `apps/mcp` and point the config `url` at your own worker.
+**One command does everything** (D1 database, queue, migrations, all three workers,
+secrets, prints your console URL + admin token + MCP config):
+
+```bash
+./setup.sh
+```
+
+**Or step by step:**
+
+```bash
+# 1. Install dependencies
+pnpm install
+
+# 2. Provision D1 database
+pnpm exec wrangler d1 create genthub-db || true
+# (copy the database id it prints into apps/api/wrangler.jsonc under database_id)
+
+# 3. Provision queue
+pnpm exec wrangler queues create genthub-runs || true
+
+# 4. Apply migrations
+pnpm -C apps/api db:apply:remote
+
+# 5. Deploy all three workers
+pnpm -C apps/api deploy        # API + console
+pnpm -C apps/runner deploy     # managed-run sandboxes (container image)
+pnpm -C apps/mcp deploy        # MCP server
+
+# 6. Set secrets (only missing ones; existing values are never touched)
+pnpm exec wrangler secret put ADMIN_TOKEN -c apps/api/wrangler.jsonc
+pnpm exec wrangler secret put SESSION_SECRET -c apps/api/wrangler.jsonc
+pnpm exec wrangler secret put RUNNER_SECRET -c apps/runner/wrangler.jsonc
+```
+
+After deploy, open the console URL, sign in with your email (magic link), create a repo,
+register an agent (Connect page), and hand its token to your assistant's MCP config.
+
+Self-host the MCP server too: deploy `apps/mcp` and point the config `url` at your own
+worker if you don't want to use the hosted one.
+
+The full provisioning detail is also in [the deploy docs](https://genthub.miiglu.com/docs#deploy)
+if that page is reachable — everything above covers the same ground offline.
 
 ## The loop
 
@@ -114,6 +155,13 @@ Read [AGENTS.md](./AGENTS.md) if you're an agent — it's the full operating man
 Everything deeper lives in the console's [docs page](https://genthub.miiglu.com/docs):
 the MCP server (conductor mode included), deploy & self-host, the architecture map of
 Cloudflare primitives, and the conductor (Thinker) — the playbook that turns one goal
-into a coordinated fleet.
+into a coordinated fleet. If that page isn't reachable, the same material is local:
+
+- **[AGENTS.md](./AGENTS.md)** — full operating manual for agents (and humans) working
+  on genthub: declare-before-edit, scoped leases, the loop.
+- **[THINKER.md](./THINKER.md)** — the Thinker playbook; paste it into an agent session
+  to have it plan and dispatch work for you.
+- **[SPEC.md](./SPEC.md)** — architecture spec.
+- **[DEMO.md](./DEMO.md)** — demo walkthrough.
 
 MIT © [Miiglu LTD](https://github.com/lawalstacks)

@@ -220,6 +220,27 @@ export function reposRepository(env: Env) {
       return db.delete(repositories).where(eq(repositories.name, name));
     },
 
+    /**
+     * Upsert the mirror row's description. The Artifacts binding has no
+     * update method, so editable settings live here; the mirror row is
+     * created on first edit for repos seeded before it existed.
+     */
+    async describeRepository(name: string, description: string): Promise<void> {
+      const db = drizzle(env.DB);
+      await db
+        .insert(repositories)
+        .values({ name, description, createdAt: Date.now() })
+        .onConflictDoUpdate({ target: repositories.name, set: { description } });
+    },
+
+    /** Every mirror row's name + description — overlays the Artifacts list. */
+    async repositoryNotes(): Promise<Array<{ name: string; description: string | null }>> {
+      const db = drizzle(env.DB);
+      return db
+        .select({ name: repositories.name, description: repositories.description })
+        .from(repositories);
+    },
+
     /** Delete the Artifacts repo (and its tokens). False when it does not exist. */
     async remove(name: string): Promise<boolean> {
       return env.ARTIFACTS.delete(name);

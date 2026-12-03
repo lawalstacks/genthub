@@ -56,6 +56,9 @@ export const tasks = sqliteTable(
 export const repositories = sqliteTable("repositories", {
   name: text("name").primaryKey(),
   createdBy: text("created_by"),
+  // Artifacts cannot mutate repo metadata after create, so the mirror
+  // carries what the git host cannot: the editable description.
+  description: text("description"),
   visibility: text("visibility").notNull().default("public"),
   createdAt: integer("created_at").notNull(),
 });
@@ -272,6 +275,40 @@ export const reviewRequests = sqliteTable(
     index("idx_review_requests_change").on(t.changeId),
     index("idx_review_requests_repo").on(t.repoName, t.status),
     index("idx_review_requests_pending").on(t.status, t.requestedFrom),
+  ],
+);
+
+/**
+ * A question the supervisor or an agent cannot answer alone — it is posted
+ * to the repo's feed, blocks the lane, and is answered by the operator.
+ * Once answered, a `question_answered` wake resumes the lane. The whole
+ * flow is fact-anchored: ask → block → answer → wake → resume.
+ */
+export const questions = sqliteTable(
+  "questions",
+  {
+    id: text("id").primaryKey(),
+    repoName: text("repo_name").notNull(),
+    taskId: text("task_id"),
+    changeId: text("change_id"),
+    runId: text("run_id"),
+    /** Who asked (agent id or "supervisor"). */
+    agentId: text("agent_id"),
+    /** The question in plain language. */
+    question: text("question").notNull(),
+    /** Suggested answers, JSON array of strings. */
+    options: text("options"),
+    /** "open" | "answered" | "cancelled". */
+    status: text("status").notNull().default("open"),
+    /** The operator's answer. */
+    answer: text("answer"),
+    answeredBy: text("answered_by"),
+    answeredAt: integer("answered_at"),
+    createdAt: integer("created_at").notNull(),
+  },
+  (t) => [
+    index("idx_questions_repo").on(t.repoName, t.createdAt),
+    index("idx_questions_status").on(t.status, t.repoName),
   ],
 );
 
