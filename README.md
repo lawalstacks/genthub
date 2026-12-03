@@ -155,7 +155,10 @@ Read [AGENTS.md](./AGENTS.md) if you're an agent — it's the full operating man
 Everything deeper lives in the console's [docs page](https://genthub.miiglu.com/docs):
 the MCP server (conductor mode included), deploy & self-host, the architecture map of
 Cloudflare primitives, and the conductor (Thinker) — the playbook that turns one goal
-into a coordinated fleet. If that page isn't reachable, the same material is local:
+into a coordinated fleet.
+
+If the docs page isn't reachable, the same material is local — nothing in this repo
+requires the website to be up:
 
 - **[AGENTS.md](./AGENTS.md)** — full operating manual for agents (and humans) working
   on genthub: declare-before-edit, scoped leases, the loop.
@@ -163,5 +166,7 @@ into a coordinated fleet. If that page isn't reachable, the same material is loc
   to have it plan and dispatch work for you.
 - **[SPEC.md](./SPEC.md)** — architecture spec.
 - **[DEMO.md](./DEMO.md)** — demo walkthrough.
+- **[ROADMAP.md](./ROADMAP.md)** — what's shipped, what's next.
+- **[POST_LAUNCH.md](./POST_LAUNCH.md)** — what happens after launch.
 
 MIT © [Miiglu LTD](https://github.com/lawalstacks)
