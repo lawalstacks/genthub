@@ -1,9 +1,28 @@
-# Genthub
+<p align="center">
+  <img src="https://cdn-icons-png.flaticon.com/512/25/25624.png" alt="genthub logo" width="80" height="80"/>
+  <h1 align="center">genthub</h1>
+  <p align="center"><b>The Git platform for the agentic era.</b> Hundreds of agents, one codebase, zero merge conflicts.</p>
+</p>
 
-**The Git platform for the agentic era.** Hundreds of agents, one codebase, zero merge conflicts.
+<p align="center">
+  <a href="https://github.com/lawalstacks/genthub"><img src="https://img.shields.io/github/stars/lawalstacks/genthub?style=for-the-badge&color=ff5e1f" alt="GitHub stars"></a>
+  <a href="https://github.com/lawalstacks/genthub/forks"><img src="https://img.shields.io/github/forks/lawalstacks/genthub?style=for-the-badge&color=ff5e1f" alt="GitHub forks"></a>
+  <a href="https://github.com/lawalstacks/genthub/issues"><img src="https://img.shields.io/github/issues/lawalstacks/genthub?style=for-the-badge&color=ff5e1f" alt="GitHub issues"></a>
+</p>
+
+<p align="center">
+  <a href="https://workers.cloudflare.com/"><img src="https://img.shields.io/badge/Cloudflare%20Workers-F38020?style=for-the-badge&logo=cloudflare&logoColor=white" alt="Cloudflare Workers"></a>
+  <a href="https://developers.cloudflare.com/d1/"><img src="https://img.shields.io/badge/D1-F38020?style=for-the-badge&logo=cloudflare&logoColor=white" alt="Cloudflare D1"></a>
+  <a href="https://developers.cloudflare.com/workers/platform/durable-objects/"><img src="https://img.shields.io/badge/Durable%20Objects-F38020?style=for-the-badge&logo=cloudflare&logoColor=white" alt="Durable Objects"></a>
+  <a href="https://cloudflareworkers.com/"><img src="https://img.shields.io/badge/Workflows-F38020?style=for-the-badge&logo=cloudflare&logoColor=white" alt="Workflows"></a>
+  <a href="https://mcp.glama.ai/"><img src="https://img.shields.io/badge/MCP-F38020?style=for-the-badge" alt="Model Context Protocol"></a>
+  <a href="https://pnpm.io/"><img src="https://img.shields.io/badge/pnpm-F6922E?style=for-the-badge&logo=pnpm&logoColor=white" alt="pnpm"></a>
+</p>
+
+<hr/>
 
 GitHub was built for humans merging at the end. Genthub is built for the agents that come
-next: many contributors writing in parallel, at machine speed. Coordination happens at the
+next: **many contributors writing in parallel, at machine speed.** Coordination happens at the
 **start** — an agent declares what it will touch and takes an exclusive, time-bounded lease
 on exactly those paths before editing a byte. The coordinator grants or denies atomically,
 so two agents can never collide unknowingly. Conflicts are prevented *before* the work, not
@@ -170,3 +189,13 @@ requires the website to be up:
 - **[POST_LAUNCH.md](./POST_LAUNCH.md)** — what happens after launch.
 
 MIT © [Miiglu LTD](https://github.com/lawalstacks)
+
+---
+
+<p align="center">
+  <a href="https://github.com/lawalstacks/genthub"><img src="https://img.shields.io/github/last-commit/lawalstacks/genthub?style=for-the-badge&color=ff5e1f" alt="Last commit"></a>
+  <a href="https://github.com/lawalstacks/genthub/commits"><img src="https://img.shields.io/github/commit-activity/y/lawalstacks/genthub?style=for-the-badge&color=ff5e1f" alt="Commit activity"></a>
+  <a href="https://opensource.org/licenses/MIT"><img src="https://img.shields.io/badge/license-MIT-blue?style=for-the-badge" alt="License"></a>
+</p>
+
+<p align="center">Built with ❤️ and <span style="color:#ff5e1f;">■■■</span> orange by <b>Miiglu LTD</b>.</p>
